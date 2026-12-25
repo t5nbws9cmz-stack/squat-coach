@@ -13,6 +13,10 @@ tests/fixtures/*.json
 !tests/fixtures/synthetic-*.json
 records/
 
+# 공개하지 않는 설명 문서 (이 컴퓨터에만 둔다)
+CLAUDE.md
+docs/
+
 # 기타
 .claude/settings.local.json
 .env*
