@@ -34,6 +34,7 @@ header small{display:block;font-size:14px;margin-top:10px}
 #ctl p{font-size:14px;color:#c3cad4;margin:4px 0 12px}#ctl #now{font-size:17px;color:#fff;margin:10px 0 4px}
 .row{display:flex;flex-wrap:wrap;gap:8px}.row button{flex:1 1 90px}#save{flex-basis:100%}
 #ctl button,#busy button{border-color:#4a525e}#ctl button[aria-pressed=true]{background:#fff;color:#14171c}
+#lows:empty,#jump:empty{display:none}#jump{margin-bottom:16px}#jump button{flex-grow:0}
 #play{background:var(--yellow);color:#14171c}
 
 #res{padding-top:26px;padding-bottom:40px}

@@ -41,10 +41,12 @@ export function drawZoom(z,bar,L){
   return zs;
 }
 // 골반 높이 그래프. 그렸으면 true
-export function drawWave(g,{frames,near,start,dur}){
+export function drawWave(g,{frames,near,start,dur,lows}){
   if(!frames.length)return false;const w=g.clientWidth,h=g.clientHeight,i=IDX[near][1];if(!w)return false;
   const ys=frames.map(f=>f.p&&f.p[i].v>=.5?f.p[i].y:null),k=ys.filter(y=>y!=null),lo=Math.min(...k),hi=Math.max(...k),r=Math.max(hi-lo,.04);
   let d='',pen=0;ys.forEach((y,n)=>{if(y==null){pen=0;return}d+=(pen?'L':'M')+((frames[n].t-start)/dur*w).toFixed(1)+' '+(8+(y-lo)/r*(h-16)).toFixed(1);pen=1});
-  g.innerHTML=`<rect width="${w}" height="${h}" rx="6" fill="#1b2027"/><path d="${d}" fill="none" stroke="#ffd21f" stroke-width="2.5" stroke-linejoin="round"/><line id="cur" y1="0" y2="${h}" stroke="#fff" stroke-width="2"/>`;
+  // 앉은 순간. 확실하지 않으면 속을 비운다
+  const dots=lows.map(q=>`<circle cx="${((q.t-start)/dur*w).toFixed(1)}" cy="${(8+(frames[q.i].p[i].y-lo)/r*(h-16)).toFixed(1)}" r="5" fill="${q.sure?'#fff':'#1b2027'}" stroke="${q.sure?'#1b2027':'#fff'}" stroke-width="2"/>`).join('');
+  g.innerHTML=`<rect width="${w}" height="${h}" rx="6" fill="#1b2027"/><path d="${d}" fill="none" stroke="#ffd21f" stroke-width="2.5" stroke-linejoin="round"/>${dots}<line id="cur" y1="0" y2="${h}" stroke="#fff" stroke-width="2"/>`;
   return true;
 }

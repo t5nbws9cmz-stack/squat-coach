@@ -5,11 +5,12 @@ import{find,follower}from'./person.js';
 import{snap,tracker}from'./barbell.js';
 import{prune,smooth,smoothBar}from'./track.js';
 import{NAMES,body,lean,leanRange,depth,summarize,poseAt,barAt}from'./measure.js';
+import{findBottoms}from'./squat.js';
 import{clear,size,draw,drawZoom,drawWave}from'./draw.js';
 import{buildExport,exportName}from'./export.js';
 
 const $=i=>document.getElementById(i),FPS=15,MAXS=60;
-let run=0,frames=[],near=0,url,file,stats={},both=false,start=0,me=null,bar=null,step=1,moving=0,zs=1;
+let run=0,frames=[],near=0,url,file,stats={},both=false,start=0,me=null,bar=null,step=1,moving=0,zs=1,lows=[];
 
 const say=(t,p)=>{$('msg').textContent=t;if(p==null)$('bar').removeAttribute('value');else $('bar').value=p};
 class Stop extends Error{}
@@ -100,7 +101,8 @@ function finish(){
   $('tips').replaceChildren(...tips.map(t=>Object.assign(document.createElement('li'),{textContent:t})));
   $('bars').innerHTML=names.map((n,j)=>`<div class="b${rate[j]<90?' low':''}"><span>${n}</span><i><b style="width:${rate[j]}%"></b></i><span>${rate[j]}%</span></div>`).join('');
   $('speed').textContent=`${stats.dur.toFixed(1)}초 영상을 ${stats.sec.toFixed(1)}초에 분석했습니다. 한 장에 ${Math.round(stats.ms)}ms.`;
-  $('out').value=['[스쿼트 관절선 시험 결과]',$('verdict').textContent,names.map((n,j)=>n+' '+rate[j]+'%').join(', '),barLine(S),
+  lows=findBottoms(frames,near,S);listLows();
+  $('out').value=['[스쿼트 관절선 시험 결과]',$('verdict').textContent,names.map((n,j)=>n+' '+rate[j]+'%').join(', '),barLine(S),lowLine(),
     `기준 쪽: ${near?'오른쪽':'왼쪽'}, 어깨 폭/몸통 비율 ${wide.toFixed(2)}`,$('speed').textContent,`영상 ${S.W}x${S.H}, ${stats.N}장, 놓친 장면 ${stats.lost}장, 시작 ${start.toFixed(1)}초`,navigator.userAgent].join('\n');
   $('out').hidden=true;$('copy').textContent='결과 복사';
   view('ctl');$('res').hidden=false;$('seek').min=start;$('seek').max=stats.end;wave();v.currentTime=start;$('seek').value=start;show();
@@ -110,6 +112,13 @@ function barLine(S){
   const r=leanRange(frames,near,S);if(!r)return'바벨: 추적 실패';
   return`바벨-골반 기울기 ${Math.round(r.min)}~${Math.round(r.max)}도, 가장 낮은 순간(${r.t.toFixed(1)}초) ${Math.round(r.deep)}도`;
 }
+const lowName=q=>q.t.toFixed(1)+'초'+(q.sure?'':' (판단 불가)');
+const lowLine=()=>'앉은 순간: '+(lows.map(lowName).join(', ')||'찾지 못함');
+const goLow=q=>{v.pause();v.currentTime=Math.min(q.t+.008,v.duration-.02)}; // 장면 경계를 피한다
+function listLows(){
+  $('lows').textContent=!lows.length?'앉은 순간을 찾지 못했습니다. 앉았다가 일어서는 모습이 모두 나와야 합니다.':lows.every(q=>q.sure)?'':'판단 불가는 그 근처에서 몸을 놓친 장면이 있다는 뜻입니다.';
+  $('jump').replaceChildren(...lows.map(q=>{const b=Object.assign(document.createElement('button'),{textContent:lowName(q)});b.setAttribute('aria-label','앉은 순간 '+lowName(q)+'로 이동');b.onclick=()=>goLow(q);return b}));
+}
 function show(){
   if($('ctl').hidden)return;
   const S=videoSize(),t=v.currentTime,P=poseAt(frames,t,start,FPS),B=bar?barAt(frames,t,start,FPS):null;render(P,B);
@@ -117,7 +126,7 @@ function show(){
   $('now').textContent=!P?'이 장면은 판단 불가':(a!=null?`상체 기울기 ${Math.round(a)}°, `:'')+{0:'골반과 무릎이 비슷한 높이',1:'골반이 무릎보다 낮음','-1':'골반이 무릎보다 높음'}[depth(P,near,meL(),S)];
   const l=$('cur');if(l){const w=(t-start)/stats.dur*100+'%';l.setAttribute('x1',w);l.setAttribute('x2',w)}
 }
-function wave(){if(drawWave($('g'),{frames,near,start,dur:stats.dur}))show()}
+function wave(){if(drawWave($('g'),{frames,near,start,dur:stats.dur,lows}))show()}
 const tick=()=>{
   if($('ctl').hidden)return;
   if(v.currentTime>=stats.end-.03&&!v.paused)v.pause();
@@ -136,6 +145,13 @@ $('play').onclick=()=>{if(!v.paused)return v.pause();if(v.currentTime>=stats.end
 $('slow').onclick=e=>{const on=e.currentTarget.getAttribute('aria-pressed')!=='true';e.currentTarget.setAttribute('aria-pressed',on);v.playbackRate=on?.5:1};
 $('both').onclick=e=>{both=!both;e.currentTarget.setAttribute('aria-pressed',both);show()};
 $('seek').oninput=e=>{v.pause();v.currentTime=+e.target.value;show()};
+// 그래프의 점 근처를 톡 누르면 정확히 그 장면으로 맞춘다. 끌어서 옮길 때는 맞추지 않는다
+let downX=0;$('seek').onpointerdown=e=>{downX=e.clientX};
+$('seek').onclick=e=>{
+  const b=$('g').getBoundingClientRect(),far=q=>Math.abs(b.left+(q.t-start)/stats.dur*b.width-e.clientX);
+  if(!e.detail||Math.abs(e.clientX-downX)>8||!lows.length)return;
+  const q=lows.reduce((a,c)=>far(c)<far(a)?c:a);if(far(q)<20)goLow(q);
+};
 $('stop').onclick=()=>{run++;$('work').hidden=true;$('intro').hidden=false};
 $('s1').onclick=()=>{setStep(1);$('hint').textContent=me?'다른 사람을 고르려면 그 사람 몸통을 누르세요.':ASK};
 $('s2').onclick=()=>setStep(2);
