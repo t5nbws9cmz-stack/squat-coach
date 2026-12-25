@@ -1,0 +1,22 @@
+# 영상과 사진 (개인 자료)
+*.[mM][pP]4
+*.[mM][oO][vV]
+*.[mM]4[vV]
+*.[wW][eE][bB][mM]
+*.[hH][eE][iI][cC]
+*.[jJ][pP][gG]
+*.[jJ][pP][eE][gG]
+
+# 개인 기록: 본인 영상에서 내보낸 좌표. 직접 만든 가짜 좌표(synthetic-*.json)만 커밋한다
+squat-coords-*.json
+tests/fixtures/*.json
+!tests/fixtures/synthetic-*.json
+records/
+
+# 기타
+.claude/settings.local.json
+.env*
+node_modules/
+.DS_Store
+Thumbs.db
+desktop.ini
