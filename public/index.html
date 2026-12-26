@@ -51,6 +51,7 @@
 <div id="err" hidden role="alert"><h2>분석하지 못했습니다</h2><p id="errmsg"></p></div>
 <div id="res" hidden>
 <section><h2 id="verdict"></h2><ul id="tips"></ul></section>
+<section id="meas"><h2>앉은 순간별 측정값</h2><table><thead><tr><th>장면</th><th>골반 위치</th><th>기울기</th><th>일어나는 시간</th></tr></thead><tbody id="rows"></tbody></table><p class="note">골반 위치의 %는 무릎과의 높이 차이를 몸 길이(몸통, 허벅지, 정강이의 합)와 비교한 값입니다. 골반 점은 실제보다 조금 높게 잡힐 수 있습니다. 기울기는 바벨 끝과 골반을 이은 선으로 재서 실제 상체 각도와 다릅니다. 일어나는 시간은 가장 낮은 순간부터 거의 다 일어설 때까지입니다.</p></section>
 <section><h2>관절 인식률</h2><div id="bars"></div><p class="note">모델이 스스로 "보인다"고 판단한 프레임의 비율입니다. 위치가 맞는지는 영상에서 직접 확인해야 합니다.</p></section>
 <section><h2>눈으로 확인할 것</h2><p>느리게 재생하면서 가장 깊이 앉은 순간에 골반, 무릎, 발목 점이 실제 관절 위에 있는지 보세요. 빨간 점이 처음부터 끝까지 바벨 끝에 붙어 있는지, 원판이 골반이나 무릎을 가리는지도 보세요.</p></section>
 <section><h2>속도</h2><p id="speed"></p><div class="row"><button id="again">사람 다시 고르기</button><button id="copy">결과 복사</button><button id="save">좌표 내보내기</button></div><textarea id="out" readonly hidden aria-label="결과 글"></textarea></section>
