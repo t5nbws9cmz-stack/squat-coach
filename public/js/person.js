@@ -1,5 +1,5 @@
 // 사람 고르기와 따라가기. DOM과 video를 쓰지 않고, 자세를 찾는 detect(b)는 넘겨받는다.
-import{IDX,body,gap}from'./measure.js';
+import{NAMES,IDX,body,gap}from'./measure.js';
 
 // 본인 주변만 자른다. r이 작을수록 옆 사람이 덜 들어오지만, 지금 몸이 차지한 폭은 항상 넣는다
 export function around(o,r,{W,H}){
@@ -28,6 +28,11 @@ export async function find(pt,detect,S){
   // 자르는 크기를 바꿔도 비슷하게 나온 자세일수록 믿는다
   for(const a of C)a.sum=a.cost-.08*Math.min(5,C.filter(b=>b!==a&&(gap(a.o.top,b.o.top)+gap(a.o.hip,b.o.hip)+gap(a.o.foot,b.o.foot))/3<.12*a.o.L).length);
   return C.sort((a,b)=>a.sum-b.sum)[0]?.p||null;
+}
+// 골반, 무릎, 발목 중 화면에 보이지 않는 것의 이름. 한쪽 다리라도 다 보이면 빈 목록
+export function hiddenLegs(p){
+  const seen=q=>q.v>=.5&&q.x>=0&&q.x<=1&&q.y>=0&&q.y<=.99; // 맨 아래 끝에 붙은 점은 잘린 다리를 지어낸 것으로 본다
+  return IDX.map(I=>NAMES.filter((_,j)=>j&&!seen(p[I[j]]))).sort((a,b)=>a.length-b.length)[0];
 }
 // 직전 위치, 발이 있던 자리, 몸 크기가 모두 비슷한 사람만 본인으로 본다
 export function match(all,last,anchor,lost,S){

@@ -1,7 +1,7 @@
 // 화면 전환, 이벤트, 분석 진행, 결과 글
 import{v,videoSize,load,seek,paint,pixels}from'./video.js';
 import{engine,detect}from'./pose.js';
-import{find,follower}from'./person.js';
+import{find,follower,hiddenLegs}from'./person.js';
 import{snap,tracker}from'./barbell.js';
 import{prune,smooth,smoothBar}from'./track.js';
 import{NAMES,body,lean,leanRange,depth,summarize,poseAt,barAt}from'./measure.js';
@@ -50,11 +50,17 @@ async function choose(pt){
   try{
     if(step===2&&me){bar=snap(pt,meL(),pixels);render(me,barN());setStep(2);return}
     $('go').disabled=true;$('hint').textContent='사람을 찾는 중입니다.';await paint();
-    me=await find(pt,detect,videoSize());bar=null;render(me);
-    if(me)setStep(2);else{setStep(1);$('hint').textContent='그 자리에서 사람을 찾지 못했습니다. 허리쯤을 다시 누르거나, 시작 장면을 조금 옮겨보세요.'}
+    me=await find(pt,detect,videoSize());bar=null;render(me);warn();
+    if(me)setStep(2);else{setStep(1);$('hint').textContent='그 자리에서 사람을 찾지 못했습니다. 허리쯤을 다시 누르거나, 시작 장면을 조금 옮겨보세요. 머리부터 발끝까지 화면에 나와야 합니다.'}
   }catch(e){fail(e)}finally{const again=moving===2;moving=0;if(again)shift()}
 }
-function ask(){me=bar=null;setStep(1);$('hint').textContent=ASK;clear()}
+// 고른 사람의 하체가 잘렸으면 분석하기 전에 알린다. 잘못 볼 수도 있으니 분석을 막지는 않는다
+function warn(){
+  const no=me?hiddenLegs(me):[];
+  $('cut').textContent=no.length?`${no.join(', ')}이 화면에 보이지 않습니다. 하체가 잘리거나 가려지면 깊이와 고칠 점이 틀릴 수 있습니다. 머리부터 발끝까지 나오게 다시 찍거나, 시작 장면을 옮겨보세요.`:'';
+  $('go').textContent=no.length?'그래도 분석':'분석 시작';
+}
+function ask(){me=bar=null;warn();setStep(1);$('hint').textContent=ASK;clear()}
 async function open(){
   const id=++run;v.pause();frames=[];me=null;start=0;$('wt').value=$('wtnote').textContent='';view('busy');say('영상 여는 중',null);scrollTo(0,0);clear();
   try{

@@ -23,6 +23,7 @@ header small{display:block;font-size:14px;margin-top:10px}
 #stage canvas{position:absolute;inset:0;margin:auto;pointer-events:none}
 #busy{padding:14px 18px 18px}#who{padding:14px 18px 18px}#who p{min-height:3.2em}#who label{font-size:14px;color:#c3cad4}#who input{width:100%;height:44px;margin:0 0 8px;accent-color:var(--yellow);display:block}
 #who #how{min-height:0;font-size:14px;color:#c3cad4;margin:0 0 10px}#who #wtnote{min-height:0;font-size:14px;color:#ff8a86;margin:0 0 10px}#wtnote:empty{display:none}
+#who #cut{min-height:0;color:#ff8a86;font-weight:600;margin:12px 0}#cut:empty{display:none}
 #lift{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:4px 0 12px}#who #wt{width:120px;margin:0;font:16px/1.2 inherit;font-family:inherit;padding:0 14px;border:1px solid #4a525e;border-radius:8px;background:transparent;color:#fff}
 #aim{display:flex;gap:14px;align-items:flex-start;margin-top:12px}#aim p{flex:1}#zoom{width:140px;height:140px;flex:none;border-radius:8px;cursor:crosshair}#step button[aria-pressed=true]{background:#fff;color:#14171c}
 #now{font-weight:600;font-variant-numeric:tabular-nums}
