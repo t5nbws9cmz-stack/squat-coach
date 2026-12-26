@@ -60,6 +60,15 @@ test('측정값: 깊이는 무릎과의 높이 차이, 기울기는 최저점의
 });
 test('측정값: 확실하지 않은 순간은 모두 비우고, 바벨이 없으면 기울기만 비운다',()=>{
   const F=[{t:0,p:pose(),b:null}];
-  assert.deepEqual(measureBottom(F,{i:0,t:0,sure:false,rise:1},0,S,1000),{level:null,drop:null,lean:null,rise:null});
+  assert.deepEqual(measureBottom(F,{i:0,t:0,sure:false,rise:1},0,S,1000),{level:null,drop:null,lean:null,rise:null,hipBar:null});
   const m=measureBottom(F,{i:0,t:0,sure:true,rise:1},0,S,1000);assert.equal(m.lean,null);assert.equal(m.rise,1);
+});
+
+test('엉덩이 먼저 들림: 일어나는 초반에 골반과 바벨이 올라간 거리를 비교한다',()=>{
+  const go=(bar,shift)=>{const F=clip([0,0,.15,.3,.25,.18,.1,0,0],shift);F.forEach((f,i)=>f.b={x:.5,y:bar[i]+(shift?.(i)??0)});return measureBottom(F,findBottoms(F,0,S)[0],0,S,1000).hipBar};
+  // 최저점 3번에서 5번까지 골반은 0.06 올라간다
+  near(assert,go([.2,.2,.3,.4,.38,.34,.3,.2,.2]),1);
+  near(assert,go([.2,.2,.3,.4,.39,.37,.3,.2,.2]),2);
+  near(assert,go([.2,.2,.3,.4,.39,.37,.3,.2,.2],i=>i*.01),2);
+  assert.equal(go([.2,.2,.3,.4,.4,.41,.3,.2,.2]),Infinity);
 });

@@ -39,7 +39,7 @@ header small{display:block;font-size:14px;margin-top:10px}
 
 #res{padding-top:26px;padding-bottom:40px}
 #res section{padding:0 0 26px}
-#tips{padding-left:20px;margin:0 0 12px}#tips li{margin-bottom:6px}
+#tips,#fix{padding-left:20px;margin:0 0 12px}#tips li,#fix li{margin-bottom:6px}
 .b{display:grid;grid-template-columns:76px minmax(0,1fr) 48px;gap:10px;align-items:center;margin:8px 0}
 .b i{display:block;height:16px;background:var(--line);border-radius:3px;overflow:hidden}.b i b{display:block;height:100%;background:var(--blue)}.b.low i b{background:var(--red)}
 .b span:last-child{text-align:right;font-weight:600;font-variant-numeric:tabular-nums}

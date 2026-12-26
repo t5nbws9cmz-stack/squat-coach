@@ -6,11 +6,12 @@ import{snap,tracker}from'./barbell.js';
 import{prune,smooth,smoothBar}from'./track.js';
 import{NAMES,body,lean,leanRange,depth,summarize,poseAt,barAt}from'./measure.js';
 import{findBottoms,measureBottom}from'./squat.js';
+import{advise}from'./advice.js';
 import{clear,size,draw,drawZoom,drawWave}from'./draw.js';
 import{buildExport,exportName}from'./export.js';
 
 const $=i=>document.getElementById(i),FPS=15,MAXS=60;
-let run=0,frames=[],near=0,url,file,stats={},both=false,start=0,me=null,bar=null,step=1,moving=0,zs=1,lows=[];
+let run=0,frames=[],near=0,url,file,stats={},both=false,start=0,me=null,bar=null,step=1,moving=0,zs=1,lows=[],values=[];
 
 const say=(t,p)=>{$('msg').textContent=t;if(p==null)$('bar').removeAttribute('value');else $('bar').value=p};
 class Stop extends Error{}
@@ -101,8 +102,8 @@ function finish(){
   $('tips').replaceChildren(...tips.map(t=>Object.assign(document.createElement('li'),{textContent:t})));
   $('bars').innerHTML=names.map((n,j)=>`<div class="b${rate[j]<90?' low':''}"><span>${n}</span><i><b style="width:${rate[j]}%"></b></i><span>${rate[j]}%</span></div>`).join('');
   $('speed').textContent=`${stats.dur.toFixed(1)}초 영상을 ${stats.sec.toFixed(1)}초에 분석했습니다. 한 장에 ${Math.round(stats.ms)}ms.`;
-  lows=findBottoms(frames,near,S);listLows();listMeasures();
-  $('out').value=['[스쿼트 관절선 시험 결과]',$('verdict').textContent,names.map((n,j)=>n+' '+rate[j]+'%').join(', '),barLine(S),lowLine(),...measureLines(),
+  lows=findBottoms(frames,near,S);values=lows.map(q=>({t:q.t,...measureBottom(frames,q,near,S,meL())}));listLows();listMeasures();listAdvice(wide);
+  $('out').value=['[스쿼트 관절선 시험 결과]',$('verdict').textContent,names.map((n,j)=>n+' '+rate[j]+'%').join(', '),barLine(S),lowLine(),...measureLines(),...fixes.map(t=>'고칠 점: '+t),
     `기준 쪽: ${near?'오른쪽':'왼쪽'}, 어깨 폭/몸통 비율 ${wide.toFixed(2)}`,$('speed').textContent,`영상 ${S.W}x${S.H}, ${stats.N}장, 놓친 장면 ${stats.lost}장, 시작 ${start.toFixed(1)}초`,navigator.userAgent].join('\n');
   $('out').hidden=true;$('copy').textContent='결과 복사';
   view('ctl');$('res').hidden=false;$('seek').min=start;$('seek').max=stats.end;wave();v.currentTime=start;$('seek').value=start;show();
@@ -117,14 +118,35 @@ const lowLine=()=>'앉은 순간: '+(lows.map(lowName).join(', ')||'찾지 못�
 const goLow=q=>{v.pause();v.currentTime=Math.min(q.t+.008,v.duration-.02)}; // 장면 경계를 피한다
 const NA='판단 불가',LEVEL={0:'무릎과 비슷',1:'무릎보다 낮음','-1':'무릎보다 높음'};
 const pct=d=>{const n=Math.round(d);return(n>0?'아래 ':n<0?'위 ':'')+Math.abs(n)+'%'};
-const measured=()=>lows.map(q=>{
-  const m=measureBottom(frames,q,near,videoSize(),meL());
-  return[q.t.toFixed(1)+'초',m.level==null?NA:`${LEVEL[m.level]} (${pct(m.drop)})`,m.lean!=null?Math.round(m.lean)+'°':!bar?'재지 않음':NA,m.rise==null?NA:m.rise.toFixed(1)+'초'];
-});
+const measured=()=>values.map(m=>[m.t.toFixed(1)+'초',m.level==null?NA:`${LEVEL[m.level]} (${pct(m.drop)})`,m.lean!=null?Math.round(m.lean)+'°':!bar?'재지 않음':NA,m.rise==null?NA:m.rise.toFixed(1)+'초']);
 const measureLines=()=>measured().map(([t,d,l,r])=>`${t}: 골반 ${d}, 기울기 ${l}, 일어나는 시간 ${r}`);
 function listMeasures(){
   $('meas').hidden=!lows.length;
   $('rows').replaceChildren(...measured().map(c=>{const r=document.createElement('tr');r.append(...c.map(t=>Object.assign(document.createElement('td'),{textContent:t})));return r}));
+}
+// 고칠 점 문장. 근거 장면과 측정값을 반드시 붙인다
+const each=(a,f)=>a.items.map(q=>`${q.t.toFixed(1)}초 장면 ${f(q.value)}`).join(', ');
+const FIX={
+  hips:a=>`일어날 때 엉덩이가 먼저 들렸습니다. 가슴과 엉덩이가 함께 올라오게 해보세요. 근거: 일어나는 초반에 골반이 바벨보다 더 올라간 정도, ${each(a,v=>v<10?v.toFixed(1)+'배':'10배 이상')}`,
+  shallow:a=>`얕게 앉았습니다. 조금 더 깊이 앉아보세요. 근거: 무릎과 비교한 골반 위치, ${each(a,v=>pct(v))}, 기준 깊이는 ${pct(a.base)}`,
+  lean:a=>`처음보다 상체를 더 숙였습니다. 가슴을 세운 채 내려가 보세요. 근거: 기울기 ${each(a,v=>Math.round(v)+'°')}, 처음은 ${Math.round(a.base)}°`,
+  slow:a=>`일어나는 속도가 느려졌습니다. 지쳤다는 신호일 수 있습니다. 근거: ${each(a,v=>v.toFixed(1)+'초 걸림')}, 처음은 ${a.base.toFixed(1)}초`,
+};
+let fixes=[];
+function listAdvice(wide){
+  const known=values.filter(m=>m.level!=null||m.lean!=null||m.rise!=null),gaps=values.some(m=>m.level==null||m.rise==null||bar&&(m.lean==null||m.hipBar==null)),notes=[];
+  if(wide>.4)fixes=['판단 불가: 옆에서 찍은 영상이 아니어서 자세를 판단하지 않았습니다.'];
+  else if(!known.length)fixes=['판단 불가: '+(lows.length?'앉은 순간에 몸을 놓쳤습니다.':'앉은 순간을 찾지 못했습니다.')];
+  else{
+    fixes=advise(values).map(a=>FIX[a.kind](a));
+    if(!fixes.length)fixes=['잰 항목 중에 알림 기준을 넘은 것이 없습니다.'];
+    if(gaps)notes.push('판단 불가인 값은 빼고 봤습니다.');
+    if(!bar)notes.push('바벨 끝을 고르지 않아 기울기와 엉덩이 들림은 보지 않았습니다.');
+    if(values.length===1)notes.push('한 번만 앉아서 기울기와 속도의 변화는 비교하지 않았습니다.');
+    else if(bar&&values[0].lean==null||values[0].rise==null)notes.push('처음 앉은 순간을 다 재지 못해 비교하지 못한 항목이 있습니다.');
+  }
+  notes.push('기준은 임시값이라 틀릴 수 있습니다. 허리 말림과 무릎 모임은 보지 않습니다. 통증이 있으면 운동을 멈추고 전문가와 상담하세요.');
+  $('fix').replaceChildren(...fixes.map(t=>Object.assign(document.createElement('li'),{textContent:t})));$('fixnote').textContent=notes.join(' ');
 }
 function listLows(){
   $('lows').textContent=!lows.length?'앉은 순간을 찾지 못했습니다. 앉았다가 일어서는 모습이 모두 나와야 합니다.':lows.every(q=>q.sure)?'':'판단 불가는 그 근처에서 몸을 놓친 장면이 있다는 뜻입니다.';
