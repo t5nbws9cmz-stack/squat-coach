@@ -1,10 +1,11 @@
 // 기록 저장과 지난 기록 화면
 import{allRecords,putRecords,removeRecord}from'./store.js';
 import{parseWeight,makeRecord,exportRecords,importRecords,onlyNew,newestFirst}from'./records.js';
-import{measureRow,dayText,stamp}from'./text.js';
+import{measureRow,dayText,stamp,ANSWER}from'./text.js';
+import{RULES}from'./advice.js';
 
 const $=i=>document.getElementById(i),el=(t,p={},...c)=>{const e=Object.assign(document.createElement(t),p);e.append(...c);return e};
-let now=null; // 지금 결과 화면의 분석 {id, at, hasBar, values, fixes}
+let now=null; // 지금 결과 화면의 분석 {id, at, weight, hasBar, values, fixes, tips}
 
 export function download(name,text){
   const u=URL.createObjectURL(new Blob([text],{type:'application/json'})),a=el('a',{href:u,download:name});
@@ -16,7 +17,7 @@ const note=t=>{$('lognote').textContent=t};
 const broken=(what,e)=>{console.error(e);return what+' 브라우저의 개인정보 보호 모드이거나 저장 공간이 부족할 수 있습니다.'};
 function item(q){
   const name=dayText(new Date(q.at))+(q.weight==null?'':`, ${q.weight}kg`),d=el('details',{},el('summary',{textContent:name}));
-  const fix=el('ul');fix.append(...q.fixes.map(t=>el('li',{textContent:t})));d.append(fix);
+  const fix=el('ul');fix.append(...q.fixes.map((t,i)=>el('li',{textContent:t+(q.tips[i]?.answer?` (내 답: ${ANSWER[q.tips[i].answer]})`:'')})));d.append(fix);
   if(q.bottoms.length){
     const body=el('tbody');table(body,q.bottoms,q.hasBar);
     d.append(el('table',{},el('thead',{},el('tr',{},...['장면','골반 위치','기울기','일어나는 시간'].map(t=>el('th',{textContent:t})))),body));
@@ -24,7 +25,7 @@ function item(q){
   const del=el('button',{textContent:'이 기록 지우기'});
   del.onclick=async()=>{
     if(!confirm(name+' 기록을 지울까요? 되돌릴 수 없습니다.'))return;
-    try{await removeRecord(q.id);if(now?.id===q.id)ready();note('기록을 지웠습니다.');await list()}catch(e){note(broken('지우지 못했습니다.',e))}
+    try{await removeRecord(q.id);if(now?.id===q.id){now.weight=null;for(const a of now.tips)a.answer=null;ready()}note('기록을 지웠습니다.');await list()}catch(e){note(broken('지우지 못했습니다.',e))}
   };
   d.append(del);return d;
 }
@@ -35,18 +36,30 @@ export async function list(){
     $('logout').disabled=!all.length;
   }catch(e){note(broken('기록을 읽지 못했습니다.',e))}
 }
-const ready=()=>{$('keep').textContent='기록 저장';$('keepnote').textContent=''};
-export function offer(a){now={id:Date.now().toString(36)+Math.random().toString(36).slice(2,10),at:new Date(),...a};$('kg').value='';ready()}
-
+// 저장 버튼과 맞음/틀림 버튼을 지금 상태에 맞춘다
+const ready=()=>{$('keep').textContent='기록 저장';$('keepnote').textContent='';press()};
+const press=()=>{for(const b of document.querySelectorAll('#fix button'))b.setAttribute('aria-pressed',now.tips[b.dataset.tip].answer===b.dataset.answer)};
+export function offer(a){
+  now={id:Date.now().toString(36)+Math.random().toString(36).slice(2,10),at:new Date(),weight:null,...a,tips:a.tips.map(({kind})=>({kind,answer:null}))};
+  [...$('fix').children].forEach((li,i)=>{if(now.tips[i])li.append(el('div',{className:'row'},...Object.entries(ANSWER).map(([k,t])=>{
+    const b=el('button',{textContent:t});b.dataset.tip=i;b.dataset.answer=k;b.onclick=()=>answer(i,k);return b})))});
+  $('kg').value='';ready();
+}
+async function keep(q){
+  await putRecords([makeRecord({...q,rules:RULES})]);navigator.storage?.persist?.().catch(()=>{});
+  if(now===q){$('keep').textContent='중량 고쳐서 다시 저장';$('keepnote').textContent=`저장했습니다. ${q.weight==null?'중량은 적지 않았습니다.':q.weight+'kg'}`}
+  note('');await list();
+}
+// 같은 답을 다시 누르면 답을 지운다. 저장하지 못했으면 원래대로 돌린다
+async function answer(i,k){
+  const q=now,a=q.tips[i],old=a.answer;a.answer=old===k?null:k;press();
+  try{await keep(q)}catch(e){a.answer=old;if(now===q){press();$('keepnote').textContent=broken('답을 저장하지 못했습니다.',e)}}
+}
 $('keep').onclick=async()=>{
-  const weight=parseWeight($('kg').value);
+  const weight=parseWeight($('kg').value),q=now,old=q.weight;
   if(weight===undefined){$('keepnote').textContent='중량은 0보다 크고 500 이하인 숫자로 적어주세요.';return}
-  const q=makeRecord({...now,weight});
-  try{
-    await putRecords([q]);navigator.storage?.persist?.().catch(()=>{});
-    if(now?.id===q.id){$('keep').textContent='중량 고쳐서 다시 저장';$('keepnote').textContent=`저장했습니다. ${weight==null?'중량은 적지 않았습니다.':weight+'kg'}`}
-    note('');await list();
-  }catch(e){$('keepnote').textContent=broken('저장하지 못했습니다.',e)}
+  q.weight=weight;
+  try{await keep(q)}catch(e){q.weight=old;$('keepnote').textContent=broken('저장하지 못했습니다.',e)}
 };
 $('logout').onclick=async()=>{try{download(`squat-records-${stamp(new Date())}.json`,exportRecords(newestFirst(await allRecords())))}catch(e){note(broken('내보내지 못했습니다.',e))}};
 $('logpick').onclick=()=>$('login').click();

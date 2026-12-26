@@ -6,16 +6,35 @@ export const RULES={
   lean:10,   // 처음보다 이만큼(도) 더 숙이면
   slow:1.5,  // 처음보다 이만큼 배로 느려지면
 };
+// 항목마다 얼마나 벗어났는지(기준에 딱 걸리면 1)와 잘 유지됐는지를 재는 법. first: 처음 앉은 순간의 값
+const KINDS=[
+  {kind:'hips',key:'hipBar',off:(v,f,R)=>(v-1)/(R.hipBar-1),keep:(v,f,R)=>v/R.hipBar},
+  {kind:'shallow',key:'drop',base:R=>R.depth,off:(v,f,R)=>(R.depth-v)/R.slack,strict:true,keep:(v,f,R)=>Math.max(0,(R.depth-v)/R.slack)},
+  {kind:'lean',key:'lean',first:true,off:(v,f,R)=>(v-f)/R.lean,keep:(v,f,R)=>Math.abs(v-f)/R.lean},
+  {kind:'slow',key:'rise',first:true,off:(v,f,R)=>(v/f-1)/(R.slow-1),keep:(v,f,R)=>Math.abs(v/f-1)/(R.slow-1)},
+];
+// 잴 수 있었던 값만 모은다. 처음 앉은 순간을 못 쟀으면 처음과 비교하는 항목은 null
+function pick(k,ms,R){
+  const base=k.first?ms[0]?.[k.key]??null:k.base?.(R)??null;
+  if(k.first&&base==null)return null;
+  return{base,items:ms.map((m,i)=>({n:i+1,t:m.t,value:m[k.key]})).filter(q=>q.value!=null)};
+}
+const E=1e-9;
 // ms: 앉은 순간마다 {t, drop, lean, rise, hipBar}. 믿을 수 없는 값은 null
-// 돌려주는 값: [{kind, base, items: [{t, value}]}] 최대 두 개. 여러 번 나타난 것부터, 같으면 아래 순서대로
+// 돌려주는 값: [{kind, base, items: [{n, t, value}]}] 최대 두 개. n은 몇 번째 앉은 순간인지
+// 여러 번 나타난 것부터, 같으면 기준을 크게 벗어난 것부터
 export function advise(ms,R=RULES){
-  const first=ms[0],over=(kind,key,bad,base=null)=>({kind,base,items:ms.filter(m=>m[key]!=null&&bad(m[key])).map(m=>({t:m.t,value:m[key]}))});
-  const all=[
-    over('hips','hipBar',v=>v>=R.hipBar),
-    over('shallow','drop',v=>v<R.depth-R.slack,R.depth),
-  ];
-  // 처음 앉은 순간을 재지 못했으면 비교하지 않는다
-  if(first?.lean!=null)all.push(over('lean','lean',v=>v-first.lean>=R.lean,first.lean));
-  if(first?.rise!=null)all.push(over('slow','rise',v=>v>=first.rise*R.slow,first.rise));
-  return all.filter(a=>a.items.length).sort((a,b)=>b.items.length-a.items.length).slice(0,2);
+  return KINDS.map(k=>{
+    const p=pick(k,ms,R);if(!p)return null;
+    const far=q=>k.off(q.value,p.base,R),items=p.items.filter(q=>k.strict?far(q)>1+E:far(q)>=1-E);
+    return items.length?{kind:k.kind,base:p.base,items,far:Math.max(...items.map(far))}:null;
+  }).filter(Boolean).sort((a,b)=>b.items.length-a.items.length||(a.far===b.far?0:b.far-a.far)).slice(0,2).map(({far,...a})=>a);
+}
+// 고칠 점이 없을 때, 기준에서 가장 여유 있게 유지된 항목 하나: {kind, base, worst: {n, t, value}} 또는 null
+export function steady(ms,R=RULES){
+  return KINDS.map(k=>{
+    const p=pick(k,ms,R);if(!p||p.items.length<(k.first?2:1))return null;
+    const far=q=>k.keep(q.value,p.base,R),worst=p.items.reduce((a,q)=>far(q)>far(a)?q:a);
+    return far(worst)<1?{kind:k.kind,base:p.base,worst,far:far(worst)}:null;
+  }).filter(Boolean).sort((a,b)=>a.far-b.far).map(({far,...a})=>a)[0]??null;
 }
