@@ -1,7 +1,8 @@
 import test from'node:test';
 import assert from'node:assert/strict';
-import{findBottoms,splitSquats,measureBottom}from'../public/js/squat.js';
+import{standing,findBottoms,splitSquats,measureBottom}from'../public/js/squat.js';
 import{advise}from'../public/js/advice.js';
+import{body}from'../public/js/measure.js';
 import{S,pose,near}from'./helpers.mjs';
 
 // 골반 높이만 바꾼 가짜 사람. 몸 길이는 1000px이고 d는 내려간 거리(몸 길이 대비)
@@ -90,4 +91,14 @@ test('얕은 움직임: 가장 깊은 것의 60%부터 스쿼트로 본다',()=>
   const q=fall=>({fall}),n=l=>splitSquats(l.map(q)).squats.map(a=>a.fall);
   assert.deepEqual(n([.18,.3,.17]),[.18,.3]);assert.deepEqual(n([.2]),[.2]);assert.deepEqual(n([]),[]);
   assert.deepEqual(splitSquats([q(.2),q(.3)],{fall:.7}).skipped,[q(.2)]);
+});
+
+test('깊이: 앉은 장면에서 시작해도 서 있을 때의 몸 길이로 잰다',()=>{
+  // 앉을수록 허벅지가 짧게 보이는 사람. 서 있을 때 1000px, 앉으면 800px
+  const F=[...rest(10),...dip(30,.3),...rest(10),...dip(30,.3),...rest(10)].map((d,i)=>({t:i/15,b:null,
+    p:pose({5:[.5,.2+d/2+d/3],11:[.5,.4+d/2+d/6],13:[.5,.55+d/6],15:[.5,.7]})}));
+  const low=F.slice(25),go=G=>{const L=standing(G,0,S),q=findBottoms(G,0,S).at(-1);return{L,drop:measureBottom(G,q,0,S,L).drop}};
+  assert.ok(Math.abs(body(low[0].p,S).L-body(F[0].p,S).L)>100);
+  near(assert,go(F).L,1000,1e-6);near(assert,go(low).L,1000,1e-6);near(assert,go(low).drop,go(F).drop,1e-6);
+  assert.equal(standing([{t:0,p:null}],0,S),null);
 });

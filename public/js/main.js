@@ -5,7 +5,7 @@ import{find,follower}from'./person.js';
 import{snap,tracker}from'./barbell.js';
 import{prune,smooth,smoothBar}from'./track.js';
 import{NAMES,body,lean,leanRange,depth,summarize,poseAt,barAt}from'./measure.js';
-import{findBottoms,splitSquats,measureBottom}from'./squat.js';
+import{standing,findBottoms,splitSquats,measureBottom}from'./squat.js';
 import{advise,steady}from'./advice.js';
 import{clear,size,draw,drawZoom,drawWave}from'./draw.js';
 import{buildExport,exportName}from'./export.js';
@@ -20,7 +20,8 @@ const say=(t,p)=>{$('msg').textContent=t;if(p==null)$('bar').removeAttribute('va
 class Stop extends Error{}
 const check=id=>{if(id!==run)throw new Stop()};
 const ready=id=>engine(say,()=>check(id));
-const meL=()=>body(me,videoSize()).L;
+const meL=()=>body(me,videoSize()).L; // 시작 장면의 몸 길이. 바벨 끝을 확대할 때 쓴다
+let tall=0; // 서 있을 때의 몸 길이. 깊이는 이것으로 잰다
 const render=(p,b)=>draw(p,b,{frames,near,both,done:!$('ctl').hidden});
 
 const view=n=>{for(const i of['busy','who','ctl'])$(i).hidden=i!==n;$('intro').hidden=true;$('work').hidden=false;$('res').hidden=true;$('err').hidden=true;$('log').hidden=n!=='ctl'};
@@ -122,7 +123,8 @@ function finish(){
   $('tips').replaceChildren(...shots.map(t=>Object.assign(document.createElement('li'),{textContent:t})));
   $('bars').innerHTML=names.map((n,j)=>`<div class="b${rate[j]<90?' low':''}"><span>${n}</span><i><b style="width:${rate[j]}%"></b></i><span>${rate[j]}%</span></div>`).join('');
   $('speed').textContent=`${stats.dur.toFixed(1)}초 영상을 ${stats.sec.toFixed(1)}초에 분석했습니다. 한 장에 ${Math.round(stats.ms)}ms.`;
-  ({squats:lows,skipped}=splitSquats(findBottoms(frames,near,S)));values=lows.map(q=>({t:q.t,...measureBottom(frames,q,near,S,meL())}));listLows();listMeasures();listAdvice(wide);offer({hasBar:!!bar,values,fixes,tips});
+  tall=standing(frames,near,S)??meL();
+  ({squats:lows,skipped}=splitSquats(findBottoms(frames,near,S)));values=lows.map(q=>({t:q.t,...measureBottom(frames,q,near,S,tall)}));listLows();listMeasures();listAdvice(wide);offer({hasBar:!!bar,values,fixes,tips});
   $('out').value=['[스쿼트 관절선 시험 결과]',$('verdict').textContent,names.map((n,j)=>n+' '+rate[j]+'%').join(', '),barLine(S),lowLine(),...skipped.length?[skipLine()]:[],...measureLines(),...fixes.map(t=>'고칠 점: '+t),
     `기준 쪽: ${near?'오른쪽':'왼쪽'}, 어깨 폭/몸통 비율 ${wide.toFixed(2)}`,$('speed').textContent,`영상 ${S.W}x${S.H}, ${stats.N}장, 놓친 장면 ${stats.lost}장, 시작 ${start.toFixed(1)}초, 끝 ${stats.end.toFixed(1)}초`,navigator.userAgent].join('\n');
   $('out').hidden=true;$('copy').textContent='결과 복사';
@@ -166,7 +168,7 @@ function show(){
   if($('ctl').hidden)return;
   const S=videoSize(),stop=v.paused&&lows.find(q=>Math.abs(q.t+.008-v.currentTime)<.004),t=stop?stop.t:v.currentTime,P=poseAt(frames,t,start,FPS),B=bar?barAt(frames,t,start,FPS):null;render(P,B);
   const a=lean(P,B,near,S);
-  $('now').textContent=!P?'이 장면은 판단 불가':(a!=null?`상체 기울기 ${Math.round(a)}°, `:'')+{0:'골반과 무릎이 비슷한 높이',1:'골반이 무릎보다 낮음','-1':'골반이 무릎보다 높음'}[depth(P,near,meL(),S)];
+  $('now').textContent=!P?'이 장면은 판단 불가':(a!=null?`상체 기울기 ${Math.round(a)}°, `:'')+{0:'골반과 무릎이 비슷한 높이',1:'골반이 무릎보다 낮음','-1':'골반이 무릎보다 높음'}[depth(P,near,tall,S)];
   const l=$('cur');if(l){const w=(t-start)/stats.dur*100+'%';l.setAttribute('x1',w);l.setAttribute('x2',w)}
 }
 function wave(){if(drawWave($('g'),{frames,near,start,dur:stats.dur,lows}))show()}

@@ -7,15 +7,19 @@ const UP=.9;    // 내려간 거리의 90%를 되돌아오면 다 일어선 것�
 const EARLY=1/3; // 일어나는 초반: 내려간 거리의 1/3을 되돌아올 때까지
 const EDGE=.2;  // 최저점 앞뒤로 이만큼(초) 끊기지 않고 보여야 믿는다
 
+const seen=near=>{const[,hip,,foot]=IDX[near];return f=>f.p&&f.p[hip].v>=.5&&f.p[foot].v>=.5};
+// 서 있을 때의 몸 길이(픽셀). 앉으면 화면에 보이는 길이가 줄어들므로 긴 쪽에서 10% 자리의 값을 쓴다.
+// 어느 장면에서 분석을 시작했는지와 상관없다. 사람이 안 잡혔으면 null
+export function standing(frames,near,S){
+  const Ls=frames.filter(seen(near)).map(f=>body(f.p,S).L).sort((a,b)=>b-a);
+  return Ls[Math.floor(Ls.length*.1)]??null;
+}
 // 발목에서 잰 골반 높이가 가장 낮은 장면을 [{i, t, sure, fall, rise, early}]로 돌려준다. i는 frames 번호,
 // fall은 내려간 거리(몸 길이 대비), rise는 최저점에서 다 일어설 때까지 걸린 초. 중간에 놓쳤거나 덜 일어선 채 끝나면 null.
 // early는 일어나는 초반이 끝나는 frames 번호 또는 null.
 // 걸을 때의 흔들림은 DROP보다 작아서 빠진다. 발목을 기준으로 삼아 화면이 함께 움직인 것도 빠진다.
 export function findBottoms(frames,near,S){
-  const[,hip,,foot]=IDX[near],ok=f=>f.p&&f.p[hip].v>=.5&&f.p[foot].v>=.5;
-  // 앉으면 L이 줄어들므로 선 자세의 값(위에서 10% 자리)을 쓴다
-  const Ls=frames.filter(ok).map(f=>body(f.p,S).L).sort((a,b)=>b-a);if(!Ls.length)return[];
-  const L=Ls[Math.floor(Ls.length*.1)],out=[];
+  const[,hip,,foot]=IDX[near],ok=seen(near),L=standing(frames,near,S),out=[];if(!L)return out;
   let top=-Infinity,low=null; // top: 직전에 가장 높았던 골반, low: 내려간 뒤 가장 낮은 장면
   const H=frames.map(f=>ok(f)?(f.p[foot].y-f.p[hip].y)*S.H/L:null);
   H.forEach((h,i)=>{
@@ -44,7 +48,7 @@ export function splitSquats(lows,R=RULES){
   const most=Math.max(...lows.map(q=>q.fall)),deep=q=>q.fall>=most*R.fall-1e-9;
   return{squats:lows.filter(deep),skipped:lows.filter(q=>!deep(q))};
 }
-// 앉은 순간 q의 측정값. L은 몸 길이(픽셀). 믿을 수 없는 값은 null
+// 앉은 순간 q의 측정값. L은 서 있을 때의 몸 길이(standing). 믿을 수 없는 값은 null
 //   level: 골반이 무릎보다 낮으면 1, 비슷하면 0, 높으면 -1.  drop: 그 차이(몸 길이 대비 %, 낮으면 +)
 //   hipBar: 일어나는 초반에 골반이 올라간 거리 ÷ 바벨 끝이 올라간 거리. 바벨이 안 올라갔으면 Infinity
 export function measureBottom(frames,q,near,S,L){
