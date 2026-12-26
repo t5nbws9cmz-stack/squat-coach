@@ -11,7 +11,7 @@ import{clear,size,draw,drawZoom,drawWave}from'./draw.js';
 import{buildExport,exportName}from'./export.js';
 import{measureText,tipText,keptText}from'./text.js';
 import{parseWeight}from'./records.js';
-import{download,table,offer,BAD_KG}from'./log.js';
+import{give,table,offer,BAD_KG}from'./log.js';
 
 const $=i=>document.getElementById(i),FPS=15,MAXS=60;
 let run=0,frames=[],near=0,url,file,stats={},both=false,start=0,me=null,bar=null,step=1,moving=0,zs=1,lows=[],skipped=[],values=[];
@@ -26,8 +26,8 @@ let weight=null; // 준비 화면에서 적은 중량(kg)
 let tall=0; // 서 있을 때의 몸 길이. 깊이는 이것으로 잰다
 const render=(p,b)=>draw(p,b,{frames,near,both,done:!$('ctl').hidden});
 
-const view=n=>{for(const i of['busy','who','ctl'])$(i).hidden=i!==n;$('intro').hidden=true;$('work').hidden=false;$('top').hidden=$('res').hidden=true;$('err').hidden=true;$('log').hidden=n!=='ctl'};
-const home=()=>{$('work').hidden=true;$('intro').hidden=false;$('log').hidden=false};
+const view=n=>{document.body.dataset.view=n;for(const i of['busy','who','ctl'])$(i).hidden=i!==n;$('intro').hidden=true;$('work').hidden=false;$('top').hidden=$('res').hidden=true;$('err').hidden=true;$('log').hidden=n!=='ctl'};
+const home=()=>{document.body.dataset.view='home';$('work').hidden=true;$('intro').hidden=false;$('log').hidden=false};
 function fail(e){
   if(e instanceof Stop)return;
   home();$('err').hidden=false;
@@ -126,14 +126,15 @@ function finish(){
   if(stats.cut)shots.push('영상이 길어 시작 장면부터 60초만 분석했습니다.');
   if(stats.lost)shots.push(`${stats.N}장 중 ${stats.lost}장에서 본인을 놓쳤습니다. 다른 사람이나 기구에 가려진 구간일 수 있습니다.`);
   if(!bar)shots.push('바벨 끝을 고르지 않아 상체 기울기는 재지 않았습니다.');
-  if(!shots.length)shots.push('이제 아래 안내대로 점의 위치가 맞는지 눈으로 확인하세요.');
+  if(!shots.length)shots.push('점의 위치가 맞는지는 아래 "자세히"의 안내대로 눈으로 확인하세요.');
   $('verdict').textContent=low>=90&&wide<=.4?'관절이 끊기지 않고 잡혔습니다':low>=90?'관절은 잡혔지만 촬영 각도가 맞지 않습니다':low>=70?'대체로 잡혔지만 놓친 구간이 있습니다':'이 영상은 분석에 쓰기 어렵습니다';
   $('tips').replaceChildren(...shots.map(t=>Object.assign(document.createElement('li'),{textContent:t})));
-  $('bars').innerHTML=names.map((n,j)=>`<div class="b${rate[j]<90?' low':''}"><span>${n}</span><i><b style="width:${rate[j]}%"></b></i><span>${rate[j]}%</span></div>`).join('');
+  $('bars').innerHTML=names.map((n,j)=>`<div class="b${rate[j]<90?' low':''}"><span>${n}</span><i><b></b></i><span>${rate[j]}%</span></div>`).join('');
+  $('bars').querySelectorAll('i b').forEach((b,j)=>{b.style.width=rate[j]+'%'}); // CSP가 style 속성을 막아서 따로 정한다
   $('speed').textContent=`${stats.dur.toFixed(1)}초 영상을 ${stats.sec.toFixed(1)}초에 분석했습니다. 한 장에 ${Math.round(stats.ms)}ms.`;
   tall=standing(frames,near,S)??meL();
   ({squats:lows,skipped}=splitSquats(findBottoms(frames,near,S)));values=lows.map(q=>({t:q.t,...measureBottom(frames,q,near,S,tall)}));listLows();listMeasures();listAdvice(wide);offer({weight,hasBar:!!bar,values,fixes,tips});
-  $('out').value=['[스쿼트 관절선 시험 결과]',$('verdict').textContent,names.map((n,j)=>n+' '+rate[j]+'%').join(', '),barLine(S),lowLine(),...skipped.length?[skipLine()]:[],...measureLines(),...fixes.map(t=>'고칠 점: '+t),
+  $('out').value=['[스쿼트 코치 결과]',$('verdict').textContent,names.map((n,j)=>n+' '+rate[j]+'%').join(', '),barLine(S),lowLine(),...skipped.length?[skipLine()]:[],...measureLines(),...fixes.map(t=>'고칠 점: '+t),
     `기준 쪽: ${near?'오른쪽':'왼쪽'}, 어깨 폭/몸통 비율 ${wide.toFixed(2)}`,$('speed').textContent,`영상 ${S.W}x${S.H}, ${stats.N}장, 놓친 장면 ${stats.lost}장, 시작 ${start.toFixed(1)}초, 끝 ${stats.end.toFixed(1)}초`,navigator.userAgent].join('\n');
   $('out').hidden=true;$('copy').textContent='결과 복사';
   view('ctl');$('top').hidden=$('res').hidden=false;scrollTo(0,0);$('seek').min=start;$('seek').max=stats.end;wave();v.currentTime=start;$('seek').value=start;show();
@@ -186,7 +187,7 @@ const tick=()=>{
   $('seek').value=v.currentTime;show();if(!v.paused)requestAnimationFrame(tick)};
 function save(){
   const data=buildExport({frames,size:videoSize(),fps:FPS,start,near,hasBar:!!bar});
-  download(exportName(new Date()),JSON.stringify(data));
+  give(exportName(new Date()),JSON.stringify(data));
 }
 
 v.addEventListener('play',()=>{if(!$('ctl').hidden){$('play').textContent='멈춤';tick()}});

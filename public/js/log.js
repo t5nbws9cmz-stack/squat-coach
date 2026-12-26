@@ -8,11 +8,18 @@ const $=i=>document.getElementById(i),el=(t,p={},...c)=>{const e=Object.assign(d
 export const BAD_KG='중량은 0보다 크고 500 이하인 숫자로 적어주세요.';
 let now=null; // 지금 결과 화면의 분석 {id, at, weight, hasBar, values, fixes, tips}
 
-export function download(name,text){
+function download(name,text){
   const u=URL.createObjectURL(new Blob([text],{type:'application/json'})),a=el('a',{href:u,download:name});
   document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),60000);
 }
-export const table=(rows,values,hasBar)=>rows.replaceChildren(...values.map(m=>el('tr',{},...measureRow(m,hasBar).map(t=>el('td',{textContent:t})))));
+// 파일을 공유 창으로 건넨다. 홈 화면 앱에서는 내려받기가 안 될 수 있다. 공유할 수 없으면 내려받는다
+export async function give(name,text){
+  const files=[new File([text],name,{type:'application/json'})];
+  if(navigator.canShare?.({files}))try{await navigator.share({files});return}catch(e){if(['AbortError','InvalidStateError'].includes(e.name))return} // 사용자가 닫았거나 이미 열려 있다
+  download(name,text);
+}
+// 좁은 칸에서 "(위 2%)"가 갈라지지 않게 붙인다
+export const table=(rows,values,hasBar)=>rows.replaceChildren(...values.map(m=>el('tr',{},...measureRow(m,hasBar).map(t=>el('td',{textContent:t.replace(/\((위|아래) /,'($1\u00a0')})))));
 
 const note=t=>{$('lognote').textContent=t};
 const broken=(what,e)=>{console.error(e);return what+' 브라우저의 개인정보 보호 모드이거나 저장 공간이 부족할 수 있습니다.'};
@@ -37,10 +44,12 @@ function item(q){
   const copy=el('button',{textContent:LINE});copy.onclick=()=>copyLine(q,copy);
   d.append(el('div',{className:'row'},copy,del));return d;
 }
+let have=[]; // 화면에 보이는 기록. 공유 창은 누른 즉시 열어야 해서 내보낼 때 다시 읽지 않는다
 export async function list(){
   try{
-    const all=newestFirst(await allRecords());
-    $('logs').replaceChildren(...all.length?all.map(item):[el('p',{className:'note',textContent:'아직 저장한 기록이 없습니다.'})]);
+    const all=have=newestFirst(await allRecords());
+    $('logs').replaceChildren(...all.length?all.map(item):[el('p',{className:'note',textContent:'아직 저장한 기록이 없습니다. 홈 화면 앱과 사파리는 기록을 따로 보관할 수 있습니다. 사파리에서 쓰던 기록이 있으면, 사파리에서 "기록 내보내기"로 파일을 저장한 뒤 아래 버튼으로 불러오세요.'})]);
+    $('logpick').textContent=all.length?'기록 불러오기':'사파리에서 내보낸 기록 불러오기';
     $('logout').disabled=!all.length;
   }catch(e){note(broken('기록을 읽지 못했습니다.',e))}
 }
@@ -74,7 +83,9 @@ $('line').onclick=()=>{
   if(weight===undefined){$('keepnote').textContent=BAD_KG;return}
   copyLine(makeRecord({...now,weight,rules:RULES}),$('line'));
 };
-$('logout').onclick=async()=>{try{download(`squat-records-${stamp(new Date())}.json`,exportRecords(newestFirst(await allRecords())))}catch(e){note(broken('내보내지 못했습니다.',e))}};
+$('logout').onclick=()=>give(`squat-records-${stamp(new Date())}.json`,exportRecords(have)).catch(e=>note(broken('내보내지 못했습니다.',e)));
+// 다른 창에서 저장한 기록도 내보낼 수 있게, 앱으로 돌아올 때 다시 읽는다
+document.addEventListener('visibilitychange',async()=>{if(!document.hidden)try{if(JSON.stringify(newestFirst(await allRecords()))!==JSON.stringify(have))await list()}catch{}});
 $('logpick').onclick=()=>$('login').click();
 $('login').onchange=async e=>{
   const f=e.target.files[0];e.target.value='';if(!f)return;

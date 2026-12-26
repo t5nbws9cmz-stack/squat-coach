@@ -1,25 +1,20 @@
 // 자세 모델 불러오기와 detect()
 import{v}from'./video.js';
+import{fetchPose,openPose,poseUrl,TOTAL,mb}from'./cache.js';
 
-const NH=512,NW=384,MODEL='pose/yolo11n_pose_512x384.bin';
-const abs=p=>new URL(p,document.baseURI).href;
-let ort,model,net;
+const NH=512,NW=384;
+let ort,net;
 const work=document.createElement('canvas');work.width=NW;work.height=NH;const wx=work.getContext('2d',{willReadFrequently:true}),input=new Float32Array(3*NH*NW);
 
 // say(글, 진행률)로 진행을 알리고, check()는 취소됐으면 예외를 던진다
-async function loadModel(say,check){
-  if(model)return;
-  const r=await fetch(MODEL);if(!r.ok)throw new Error('모델 파일을 받지 못했습니다 ('+r.status+').');
-  const rd=r.body.getReader(),parts=[];let n=0;
-  for(;;){const{done,value}=await rd.read();check();if(done)break;parts.push(value);n+=value.length;say('모델 받는 중 '+(n/1e6).toFixed(1)+'MB',Math.min(1,n/11667349))}
-  const b=new Uint8Array(n);let o=0;for(const p of parts){b.set(p,o);o+=p.length}model=b;
-}
 export async function engine(say,check){
-  await loadModel(say,check);
   if(net)return;
+  say('모델 확인 중',null);
+  await fetchPose(n=>{check();say(`모델 받는 중 ${mb(n)}/${mb(TOTAL)}MB`,n/TOTAL)});check();
   say('분석 엔진 준비 중',null);
-  ort??=await import(abs('pose/ort.wasm.min.mjs'));
-  ort.env.wasm.numThreads=1;ort.env.wasm.wasmPaths={mjs:abs('pose/ort-wasm-simd-threaded.mjs'),wasm:abs('pose/ort-wasm-simd-threaded.wasm')};
+  ort??=await import(poseUrl('ort.wasm.min.mjs'));
+  ort.env.wasm.numThreads=1;ort.env.wasm.wasmPaths={mjs:poseUrl('ort-wasm-simd-threaded.mjs'),wasm:poseUrl('ort-wasm-simd-threaded.wasm')};
+  const model=new Uint8Array(await(await openPose('yolo11n_pose_512x384.bin')).arrayBuffer());check();
   net=await ort.InferenceSession.create(model,{executionProviders:['wasm']});check();
 }
 
