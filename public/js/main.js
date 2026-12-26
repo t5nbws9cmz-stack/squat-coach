@@ -9,8 +9,9 @@ import{standing,findBottoms,splitSquats,measureBottom}from'./squat.js';
 import{advise,steady}from'./advice.js';
 import{clear,size,draw,drawZoom,drawWave}from'./draw.js';
 import{buildExport,exportName}from'./export.js';
-import{measureRow,tipText,keptText}from'./text.js';
-import{download,table,offer}from'./log.js';
+import{measureText,tipText,keptText}from'./text.js';
+import{parseWeight}from'./records.js';
+import{download,table,offer,BAD_KG}from'./log.js';
 
 const $=i=>document.getElementById(i),FPS=15,MAXS=60;
 let run=0,frames=[],near=0,url,file,stats={},both=false,start=0,me=null,bar=null,step=1,moving=0,zs=1,lows=[],skipped=[],values=[];
@@ -21,10 +22,11 @@ class Stop extends Error{}
 const check=id=>{if(id!==run)throw new Stop()};
 const ready=id=>engine(say,()=>check(id));
 const meL=()=>body(me,videoSize()).L; // 시작 장면의 몸 길이. 바벨 끝을 확대할 때 쓴다
+let weight=null; // 준비 화면에서 적은 중량(kg)
 let tall=0; // 서 있을 때의 몸 길이. 깊이는 이것으로 잰다
 const render=(p,b)=>draw(p,b,{frames,near,both,done:!$('ctl').hidden});
 
-const view=n=>{for(const i of['busy','who','ctl'])$(i).hidden=i!==n;$('intro').hidden=true;$('work').hidden=false;$('res').hidden=true;$('err').hidden=true;$('log').hidden=n!=='ctl'};
+const view=n=>{for(const i of['busy','who','ctl'])$(i).hidden=i!==n;$('intro').hidden=true;$('work').hidden=false;$('top').hidden=$('res').hidden=true;$('err').hidden=true;$('log').hidden=n!=='ctl'};
 const home=()=>{$('work').hidden=true;$('intro').hidden=false;$('log').hidden=false};
 function fail(e){
   if(e instanceof Stop)return;
@@ -54,7 +56,7 @@ async function choose(pt){
 }
 function ask(){me=bar=null;setStep(1);$('hint').textContent=ASK;clear()}
 async function open(){
-  const id=++run;v.pause();frames=[];me=null;start=0;view('busy');say('영상 여는 중',null);scrollTo(0,0);clear();
+  const id=++run;v.pause();frames=[];me=null;start=0;$('wt').value=$('wtnote').textContent='';view('busy');say('영상 여는 중',null);scrollTo(0,0);clear();
   try{
     await load(url);
     check(id);size();if(!isFinite(v.duration)||v.duration<.3)throw new Error('영상 길이를 읽을 수 없습니다.');
@@ -124,11 +126,11 @@ function finish(){
   $('bars').innerHTML=names.map((n,j)=>`<div class="b${rate[j]<90?' low':''}"><span>${n}</span><i><b style="width:${rate[j]}%"></b></i><span>${rate[j]}%</span></div>`).join('');
   $('speed').textContent=`${stats.dur.toFixed(1)}초 영상을 ${stats.sec.toFixed(1)}초에 분석했습니다. 한 장에 ${Math.round(stats.ms)}ms.`;
   tall=standing(frames,near,S)??meL();
-  ({squats:lows,skipped}=splitSquats(findBottoms(frames,near,S)));values=lows.map(q=>({t:q.t,...measureBottom(frames,q,near,S,tall)}));listLows();listMeasures();listAdvice(wide);offer({hasBar:!!bar,values,fixes,tips});
+  ({squats:lows,skipped}=splitSquats(findBottoms(frames,near,S)));values=lows.map(q=>({t:q.t,...measureBottom(frames,q,near,S,tall)}));listLows();listMeasures();listAdvice(wide);offer({weight,hasBar:!!bar,values,fixes,tips});
   $('out').value=['[스쿼트 관절선 시험 결과]',$('verdict').textContent,names.map((n,j)=>n+' '+rate[j]+'%').join(', '),barLine(S),lowLine(),...skipped.length?[skipLine()]:[],...measureLines(),...fixes.map(t=>'고칠 점: '+t),
     `기준 쪽: ${near?'오른쪽':'왼쪽'}, 어깨 폭/몸통 비율 ${wide.toFixed(2)}`,$('speed').textContent,`영상 ${S.W}x${S.H}, ${stats.N}장, 놓친 장면 ${stats.lost}장, 시작 ${start.toFixed(1)}초, 끝 ${stats.end.toFixed(1)}초`,navigator.userAgent].join('\n');
   $('out').hidden=true;$('copy').textContent='결과 복사';
-  view('ctl');$('res').hidden=false;$('seek').min=start;$('seek').max=stats.end;wave();v.currentTime=start;$('seek').value=start;show();
+  view('ctl');$('top').hidden=$('res').hidden=false;scrollTo(0,0);$('seek').min=start;$('seek').max=stats.end;wave();v.currentTime=start;$('seek').value=start;show();
 }
 function barLine(S){
   if(!bar)return'바벨: 고르지 않음';
@@ -139,7 +141,7 @@ const lowName=q=>q.t.toFixed(1)+'초'+(q.sure?'':' (판단 불가)');
 const lowLine=()=>'앉은 순간: '+(lows.map(lowName).join(', ')||'찾지 못함');
 const skipLine=()=>`얕은 움직임 ${skipped.length}개는 뺐습니다: ${skipped.map(q=>q.t.toFixed(1)+'초').join(', ')}`;
 const goLow=q=>{v.pause();v.currentTime=Math.min(q.t+.008,v.duration-.02)}; // 장면 경계를 피한다
-const measureLines=()=>values.map(m=>measureRow(m,!!bar)).map(([t,d,l,r])=>`${t}: 골반 ${d}, 기울기 ${l}, 일어나는 시간 ${r}`);
+const measureLines=()=>values.map(m=>measureText(m,!!bar));
 function listMeasures(){
   $('meas').hidden=!lows.length;
   table($('rows'),values,!!bar);
@@ -200,11 +202,14 @@ $('s1').onclick=()=>{setStep(1);$('hint').textContent=me?OTHER:ASK};
 $('s2').onclick=()=>setStep(2);
 $('zoom').onclick=e=>{const b=e.currentTarget.getBoundingClientRect();bar=[bar[0]+((e.clientX-b.left)/b.width*280-140)/zs,bar[1]+((e.clientY-b.top)/b.height*280-140)/zs];render(me,barN());setStep(2)};
 $('from').oninput=pickStart;$('to').oninput=pickStop;$('to').onchange=()=>{peek=false;shift()};
-$('go').onclick=()=>{if(me&&!moving)analyze()};
+$('go').onclick=()=>{
+  if(!me||moving)return;const kg=parseWeight($('wt').value);
+  $('wtnote').textContent=kg===undefined?BAD_KG:'';if(kg!==undefined){weight=kg;analyze()}
+};
 $('back').onclick=()=>$('file').click();
 $('stage').onclick=e=>{if($('who').hidden||moving)return;const b=v.getBoundingClientRect();choose([(e.clientX-b.left)/b.width*v.videoWidth,(e.clientY-b.top)/b.height*v.videoHeight])};
-$('again').onclick=async()=>{const id=++run;v.pause();try{await ready(id);view('who');size();scrollTo(0,0);$('from').value=start;peek=reset=false;await seek(start);await paint();check(id);ask()}catch(e){fail(e)}};
+$('again').onclick=async()=>{const id=++run;v.pause();$('wt').value=$('kg').value;$('wtnote').textContent='';try{await ready(id);view('who');size();scrollTo(0,0);$('from').value=start;peek=reset=false;await seek(start);await paint();check(id);ask()}catch(e){fail(e)}};
 $('copy').onclick=async e=>{const b=e.currentTarget;try{await navigator.clipboard.writeText($('out').value);b.textContent='복사했습니다'}catch{$('out').hidden=false;$('out').select();b.textContent='아래 글을 복사하세요'}};
 $('save').onclick=save;
 for(const i of['file','file2'])$(i).onchange=e=>{file=e.target.files[0];e.target.value='';if(!file)return;if(url)URL.revokeObjectURL(url);url=URL.createObjectURL(file);open()};
-const ro=new ResizeObserver(()=>{size();if(!$('ctl').hidden)wave()});ro.observe(v);
+const ro=new ResizeObserver(()=>{size();if(!$('ctl').hidden)wave();else if(!$('who').hidden&&me&&!peek)render(me,barN())});ro.observe(v);

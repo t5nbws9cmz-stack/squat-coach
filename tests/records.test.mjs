@@ -2,7 +2,7 @@ import test from'node:test';
 import assert from'node:assert/strict';
 import{parseWeight,makeRecord,exportRecords,importRecords,onlyNew,newestFirst}from'../public/js/records.js';
 import{RULES}from'../public/js/advice.js';
-import{measureRow}from'../public/js/text.js';
+import{measureRow,sheetRow}from'../public/js/text.js';
 
 const make=(id='a',at='2026-01-02T03:04:05.000Z')=>makeRecord({id,at:new Date(at),weight:92.5,hasBar:true,fixes:['얕게 앉았습니다.'],tips:[{kind:'shallow',answer:'yes'}],rules:RULES,
   values:[{t:1.33333,level:-1,drop:-9.12345,lean:44.4444,rise:1.1,hipBar:Infinity},{t:6,level:null,drop:null,lean:null,rise:null,hipBar:null}]});
@@ -31,4 +31,15 @@ test('불러오기: 모르는 항목은 버린다',()=>{
 test('합치기: 이미 있는 것과 겹친 것은 빼고, 최근 것부터 보여준다',()=>{
   assert.deepEqual(onlyNew([make('a')],[make('a'),make('b'),make('b')]).map(q=>q.id),['b']);
   assert.deepEqual(newestFirst([make('a'),make('b','2026-02-01T00:00:00.000Z')]).map(q=>q.id),['b','a']);
+});
+
+test('운동일지 한 줄: 날짜, 종목, 중량, 고칠 점, 측정값이 탭으로 나뉜다',()=>{
+  const q={...make(),at:new Date(2026,0,2,3,4).toISOString()},cells=sheetRow(q).split('\t');
+  assert.deepEqual(cells,['2026-01-02','스쿼트','92.5','얕게 앉았습니다. (내 답: 맞음)','1.3초: 골반 무릎보다 높음 (위 9%), 기울기 44°, 일어나는 시간 1.1초 / 6.0초: 골반 판단 불가, 기울기 판단 불가, 일어나는 시간 판단 불가']);
+  const none=sheetRow({...q,weight:null,tips:[],fixes:['알림 기준을 넘은 것이 없습니다.'],bottoms:[]}).split('\t');
+  assert.deepEqual(none.slice(1),['스쿼트','','없음','']);
+  assert.equal(sheetRow({...q,tips:[],fixes:['판단 불가: 몸을 놓쳤습니다.']}).split('\t')[3],'판단 불가: 몸을 놓쳤습니다.');
+});
+test('운동일지 한 줄: 불러온 기록의 글이 칸을 나누거나 수식이 되지 않는다',()=>{
+  const c=sheetRow({...make(),fixes:['=IMPORTXML("x")\t나\n다']}).split('\t');assert.equal(c.length,5);assert.ok(c[3].startsWith("'="));assert.ok(!c[3].includes('\n'));
 });

@@ -1,10 +1,11 @@
 // 기록 저장과 지난 기록 화면
 import{allRecords,putRecords,removeRecord}from'./store.js';
 import{parseWeight,makeRecord,exportRecords,importRecords,onlyNew,newestFirst}from'./records.js';
-import{measureRow,dayText,stamp,ANSWER}from'./text.js';
+import{measureRow,dayText,stamp,fixText,sheetRow,ANSWER}from'./text.js';
 import{RULES}from'./advice.js';
 
 const $=i=>document.getElementById(i),el=(t,p={},...c)=>{const e=Object.assign(document.createElement(t),p);e.append(...c);return e};
+export const BAD_KG='중량은 0보다 크고 500 이하인 숫자로 적어주세요.';
 let now=null; // 지금 결과 화면의 분석 {id, at, weight, hasBar, values, fixes, tips}
 
 export function download(name,text){
@@ -15,9 +16,15 @@ export const table=(rows,values,hasBar)=>rows.replaceChildren(...values.map(m=>e
 
 const note=t=>{$('lognote').textContent=t};
 const broken=(what,e)=>{console.error(e);return what+' 브라우저의 개인정보 보호 모드이거나 저장 공간이 부족할 수 있습니다.'};
+const LINE='운동일지 한 줄 복사';
+async function copyLine(q,b){
+  const text=sheetRow(q),row=b.parentElement;if(row.nextElementSibling?.className==='copy')row.nextElementSibling.remove();
+  try{await navigator.clipboard.writeText(text);b.textContent='복사했습니다';setTimeout(()=>{b.textContent=LINE},2000)}
+  catch{const box=el('textarea',{className:'copy',readOnly:true,value:text});box.setAttribute('aria-label','운동일지 한 줄');row.after(box);box.select();b.textContent='아래 글을 복사하세요'}
+}
 function item(q){
   const name=dayText(new Date(q.at))+(q.weight==null?'':`, ${q.weight}kg`),d=el('details',{},el('summary',{textContent:name}));
-  const fix=el('ul');fix.append(...q.fixes.map((t,i)=>el('li',{textContent:t+(q.tips[i]?.answer?` (내 답: ${ANSWER[q.tips[i].answer]})`:'')})));d.append(fix);
+  const fix=el('ul');fix.append(...q.fixes.map((_,i)=>el('li',{textContent:fixText(q,i)})));d.append(fix);
   if(q.bottoms.length){
     const body=el('tbody');table(body,q.bottoms,q.hasBar);
     d.append(el('table',{},el('thead',{},el('tr',{},...['장면','골반 위치','기울기','일어나는 시간'].map(t=>el('th',{textContent:t})))),body));
@@ -27,7 +34,8 @@ function item(q){
     if(!confirm(name+' 기록을 지울까요? 되돌릴 수 없습니다.'))return;
     try{await removeRecord(q.id);if(now?.id===q.id){now.weight=null;for(const a of now.tips)a.answer=null;ready()}note('기록을 지웠습니다.');await list()}catch(e){note(broken('지우지 못했습니다.',e))}
   };
-  d.append(del);return d;
+  const copy=el('button',{textContent:LINE});copy.onclick=()=>copyLine(q,copy);
+  d.append(el('div',{className:'row'},copy,del));return d;
 }
 export async function list(){
   try{
@@ -43,7 +51,7 @@ export function offer(a){
   now={id:Date.now().toString(36)+Math.random().toString(36).slice(2,10),at:new Date(),weight:null,...a,tips:a.tips.map(({kind})=>({kind,answer:null}))};
   [...$('fix').children].forEach((li,i)=>{if(now.tips[i])li.append(el('div',{className:'row'},...Object.entries(ANSWER).map(([k,t])=>{
     const b=el('button',{textContent:t});b.dataset.tip=i;b.dataset.answer=k;b.onclick=()=>answer(i,k);return b})))});
-  $('kg').value='';ready();
+  $('kg').value=now.weight??'';$('line').textContent=LINE;document.querySelector('#keepbox .copy')?.remove();ready();
 }
 async function keep(q){
   await putRecords([makeRecord({...q,rules:RULES})]);navigator.storage?.persist?.().catch(()=>{});
@@ -52,14 +60,19 @@ async function keep(q){
 }
 // 같은 답을 다시 누르면 답을 지운다. 저장하지 못했으면 원래대로 돌린다
 async function answer(i,k){
-  const q=now,a=q.tips[i],old=a.answer;a.answer=old===k?null:k;press();
+  const q=now,a=q.tips[i],old=a.answer,kg=parseWeight($('kg').value);a.answer=old===k?null:k;if(kg!==undefined)q.weight=kg;press();
   try{await keep(q)}catch(e){a.answer=old;if(now===q){press();$('keepnote').textContent=broken('답을 저장하지 못했습니다.',e)}}
 }
 $('keep').onclick=async()=>{
   const weight=parseWeight($('kg').value),q=now,old=q.weight;
-  if(weight===undefined){$('keepnote').textContent='중량은 0보다 크고 500 이하인 숫자로 적어주세요.';return}
+  if(weight===undefined){$('keepnote').textContent=BAD_KG;return}
   q.weight=weight;
   try{await keep(q)}catch(e){q.weight=old;$('keepnote').textContent=broken('저장하지 못했습니다.',e)}
+};
+$('line').onclick=()=>{
+  const weight=parseWeight($('kg').value);
+  if(weight===undefined){$('keepnote').textContent=BAD_KG;return}
+  copyLine(makeRecord({...now,weight,rules:RULES}),$('line'));
 };
 $('logout').onclick=async()=>{try{download(`squat-records-${stamp(new Date())}.json`,exportRecords(newestFirst(await allRecords())))}catch(e){note(broken('내보내지 못했습니다.',e))}};
 $('logpick').onclick=()=>$('login').click();

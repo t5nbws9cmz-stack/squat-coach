@@ -4,6 +4,8 @@ const LEVEL={0:'무릎과 비슷',1:'무릎보다 낮음','-1':'무릎보다 높
 export const pct=d=>{const n=Math.round(d);return(n>0?'아래 ':n<0?'위 ':'')+Math.abs(n)+'%'};
 // [장면, 골반 위치, 기울기, 일어나는 시간]
 export const measureRow=(m,hasBar)=>[m.t.toFixed(1)+'초',m.level==null?NA:`${LEVEL[m.level]} (${pct(m.drop)})`,m.lean!=null?Math.round(m.lean)+'°':!hasBar?'재지 않음':NA,m.rise==null?NA:m.rise.toFixed(1)+'초'];
+// 측정값 한 줄
+export const measureText=(m,hasBar)=>{const[t,d,l,r]=measureRow(m,hasBar);return`${t}: 골반 ${d}, 기울기 ${l}, 일어나는 시간 ${r}`};
 const z=n=>String(n).padStart(2,'0');
 export const stamp=d=>`${d.getFullYear()}${z(d.getMonth()+1)}${z(d.getDate())}-${z(d.getHours())}${z(d.getMinutes())}${z(d.getSeconds())}`;
 export const dayText=d=>`${d.getFullYear()}년 ${d.getMonth()+1}월 ${d.getDate()}일 ${z(d.getHours())}:${z(d.getMinutes())}`;
@@ -25,3 +27,11 @@ const KEPT={
 };
 export const keptText=a=>KEPT[a.kind](a);
 export const ANSWER={yes:'맞음',no:'틀림'};
+// 기록의 i번째 고칠 점. 답을 눌렀으면 함께 적는다
+export const fixText=(q,i)=>q.fixes[i]+(q.tips[i]?.answer?` (내 답: ${ANSWER[q.tips[i].answer]})`:'');
+// 운동일지 시트에 붙여넣을 한 줄. 탭으로 나누어 칸마다 들어간다: 날짜, 종목, 중량, 고칠 점, 측정값
+export function sheetRow(q){
+  const d=new Date(q.at),none=!q.tips.length&&!q.fixes.some(t=>t.startsWith(NA));
+  const cell=t=>{const s=String(t).replace(/\s+/g,' ').trim();return/^[=+\-@"]/.test(s)?"'"+s:s}; // 시트가 수식으로 읽지 않게 한다
+  return[`${d.getFullYear()}-${z(d.getMonth()+1)}-${z(d.getDate())}`,'스쿼트',q.weight??'',none?'없음':q.fixes.map((_,i)=>fixText(q,i)).join(' / '),q.bottoms.map(m=>measureText(m,q.hasBar)).join(' / ')].map(cell).join('\t');
+}
