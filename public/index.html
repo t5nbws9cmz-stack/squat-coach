@@ -35,7 +35,8 @@
 <div id="who" class="in" hidden>
 <div class="row" id="step"><button id="s1" aria-pressed="true">1 본인</button><button id="s2" aria-pressed="false">2 바벨 끝</button></div>
 <div id="aim"><p id="hint" role="status"></p><canvas id="zoom" width="280" height="280" hidden aria-label="바벨 끝 확대. 눌러서 위치를 맞춥니다"></canvas></div>
-<label for="from">시작 장면</label><input id="from" type="range" min="0" max="1" step="0.05" value="0">
+<label for="from">시작 장면 <span id="fromt"></span></label><input id="from" type="range" min="0" max="1" step="0.05" value="0">
+<label for="to">끝 장면 <span id="tot"></span></label><input id="to" type="range" min="0" max="1" step="0.05" value="1">
 <div class="row"><button id="back">다른 영상</button><button id="go">분석 시작</button></div>
 </div>
 <div id="ctl" class="in" hidden>

@@ -1,13 +1,14 @@
 // 앉은 순간(최저점) 찾기. DOM과 video를 쓰지 않는다.
 import{IDX,body,lean,depth}from'./measure.js';
+import{RULES}from'./advice.js';
 
 const DROP=.12; // 몸 길이(L)의 12% 넘게 내려갔다가 올라와야 앉은 것으로 본다. 임시값
 const UP=.9;    // 내려간 거리의 90%를 되돌아오면 다 일어선 것으로 본다. 임시값
 const EARLY=1/3; // 일어나는 초반: 내려간 거리의 1/3을 되돌아올 때까지
 const EDGE=.2;  // 최저점 앞뒤로 이만큼(초) 끊기지 않고 보여야 믿는다
 
-// 발목에서 잰 골반 높이가 가장 낮은 장면을 [{i, t, sure, rise, early}]로 돌려준다. i는 frames 번호,
-// rise는 최저점에서 다 일어설 때까지 걸린 초. 중간에 놓쳤거나 덜 일어선 채 끝나면 null.
+// 발목에서 잰 골반 높이가 가장 낮은 장면을 [{i, t, sure, fall, rise, early}]로 돌려준다. i는 frames 번호,
+// fall은 내려간 거리(몸 길이 대비), rise는 최저점에서 다 일어설 때까지 걸린 초. 중간에 놓쳤거나 덜 일어선 채 끝나면 null.
 // early는 일어나는 초반이 끝나는 frames 번호 또는 null.
 // 걸을 때의 흔들림은 DROP보다 작아서 빠진다. 발목을 기준으로 삼아 화면이 함께 움직인 것도 빠진다.
 export function findBottoms(frames,near,S){
@@ -35,8 +36,13 @@ export function findBottoms(frames,near,S){
   return out.map(q=>{
     const i=q.i;
     const t=frames[i].t,by=frames.filter(f=>Math.abs(f.t-t)<=EDGE+1e-6);
-    return{i,t,sure:by.every(ok),rise:back(q,UP)?.sec??null,early:back(q,EARLY)?.i??null};
+    return{i,t,sure:by.every(ok),fall:q.top-q.h,rise:back(q,UP)?.sec??null,early:back(q,EARLY)?.i??null};
   });
+}
+// 바벨을 뽑거나 되돌려 놓으려고 숙인 것처럼 얕은 움직임을 스쿼트에서 뺀다
+export function splitSquats(lows,R=RULES){
+  const most=Math.max(...lows.map(q=>q.fall)),deep=q=>q.fall>=most*R.fall-1e-9;
+  return{squats:lows.filter(deep),skipped:lows.filter(q=>!deep(q))};
 }
 // 앉은 순간 q의 측정값. L은 몸 길이(픽셀). 믿을 수 없는 값은 null
 //   level: 골반이 무릎보다 낮으면 1, 비슷하면 0, 높으면 -1.  drop: 그 차이(몸 길이 대비 %, 낮으면 +)

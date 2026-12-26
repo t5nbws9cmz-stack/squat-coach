@@ -1,6 +1,7 @@
 import test from'node:test';
 import assert from'node:assert/strict';
-import{findBottoms,measureBottom}from'../public/js/squat.js';
+import{findBottoms,splitSquats,measureBottom}from'../public/js/squat.js';
+import{advise}from'../public/js/advice.js';
 import{S,pose,near}from'./helpers.mjs';
 
 // 골반 높이만 바꾼 가짜 사람. 몸 길이는 1000px이고 d는 내려간 거리(몸 길이 대비)
@@ -71,4 +72,22 @@ test('엉덩이 먼저 들림: 일어나는 초반에 골반과 바벨이 올라
   near(assert,go([.2,.2,.3,.4,.39,.37,.3,.2,.2]),2);
   near(assert,go([.2,.2,.3,.4,.39,.37,.3,.2,.2],i=>i*.01),2);
   assert.equal(go([.2,.2,.3,.4,.4,.41,.3,.2,.2]),Infinity);
+});
+
+test('한 세트 통째로: 18% 숙임, 34% 스쿼트 5회, 15% 숙임에서 5회만 남고 고칠 점이 없다',()=>{
+  const F=clip([...rest(10),...dip(16,.18),...rest(15),...Array(5).fill([...dip(30,.34),...rest(10)]).flat(),...dip(16,.15),...rest(10)]);
+  // 깊이 내려갈수록 상체를 숙이는 사람. 얕은 움직임을 처음으로 삼으면 나머지가 모두 "더 숙임"으로 보인다
+  F.forEach(f=>{const h=f.p[11],d=(h.y-.4)*2;f.b={x:h.x-.4*Math.tan(d*70*Math.PI/180),y:h.y-.2}});
+  const all=findBottoms(F,0,S),{squats,skipped}=splitSquats(all),ms=l=>l.map(q=>({t:q.t,...measureBottom(F,q,0,S,1000)}));
+  assert.equal(all.length,7);assert.equal(squats.length,5);
+  assert.deepEqual(skipped.map(q=>q.i),[all[0].i,all[6].i]);
+  near(assert,all[0].fall,.18,1e-6);near(assert,all[1].fall,.34,1e-6);near(assert,all[6].fall,.15,1e-6);
+  assert.ok(ms(squats).every(m=>m.drop!=null&&m.lean!=null&&m.rise!=null&&m.hipBar!=null));
+  assert.deepEqual(advise(ms(squats)),[]);
+  assert.equal(advise(ms(all)).some(a=>a.kind==='lean'),true); // 빼지 않으면 틀린 알림이 나온다
+});
+test('얕은 움직임: 가장 깊은 것의 60%부터 스쿼트로 본다',()=>{
+  const q=fall=>({fall}),n=l=>splitSquats(l.map(q)).squats.map(a=>a.fall);
+  assert.deepEqual(n([.18,.3,.17]),[.18,.3]);assert.deepEqual(n([.2]),[.2]);assert.deepEqual(n([]),[]);
+  assert.deepEqual(splitSquats([q(.2),q(.3)],{fall:.7}).skipped,[q(.2)]);
 });

@@ -5,7 +5,7 @@ import{find,follower}from'./person.js';
 import{snap,tracker}from'./barbell.js';
 import{prune,smooth,smoothBar}from'./track.js';
 import{NAMES,body,lean,leanRange,depth,summarize,poseAt,barAt}from'./measure.js';
-import{findBottoms,measureBottom}from'./squat.js';
+import{findBottoms,splitSquats,measureBottom}from'./squat.js';
 import{advise,steady}from'./advice.js';
 import{clear,size,draw,drawZoom,drawWave}from'./draw.js';
 import{buildExport,exportName}from'./export.js';
@@ -13,7 +13,8 @@ import{measureRow,tipText,keptText}from'./text.js';
 import{download,table,offer}from'./log.js';
 
 const $=i=>document.getElementById(i),FPS=15,MAXS=60;
-let run=0,frames=[],near=0,url,file,stats={},both=false,start=0,me=null,bar=null,step=1,moving=0,zs=1,lows=[],values=[];
+let run=0,frames=[],near=0,url,file,stats={},both=false,start=0,me=null,bar=null,step=1,moving=0,zs=1,lows=[],skipped=[],values=[];
+let stopAt=0,peek=false,reset=false; // 끝 장면(초), 끝 장면을 보여주는 중인지, 시작 장면이 바뀌어 다시 골라야 하는지
 
 const say=(t,p)=>{$('msg').textContent=t;if(p==null)$('bar').removeAttribute('value');else $('bar').value=p};
 class Stop extends Error{}
@@ -40,9 +41,9 @@ function setStep(n){
   if(n===2)$('hint').textContent=bar?'확대 화면을 눌러 빨간 원을 바벨 끝 동그란 단면에 맞춘 뒤 분석을 시작하세요.':'노란 선이 본인이 맞으면, 이제 카메라 쪽 바벨 끝을 누르세요. 바벨이 없으면 바로 분석해도 됩니다.';
   zoom();
 }
-const ASK='영상에서 본인 몸통을 누르세요.';
+const ASK='영상에서 본인 몸통을 누르세요.',OTHER='다른 사람을 고르려면 그 사람 몸통을 누르세요.';
 async function choose(pt){
-  if(moving)return;moving=1;
+  if(moving)return;if(peek){peek=false;shift();return}moving=1;
   try{
     if(step===2&&me){bar=snap(pt,meL(),pixels);render(me,barN());setStep(2);return}
     $('go').disabled=true;$('hint').textContent='사람을 찾는 중입니다.';await paint();
@@ -58,20 +59,36 @@ async function open(){
     check(id);size();if(!isFinite(v.duration)||v.duration<.3)throw new Error('영상 길이를 읽을 수 없습니다.');
     await ready(id);check(id);
     await seek(0);await paint();check(id);
-    $('from').max=Math.max(0,v.duration-.3);$('from').value=0;view('who');size();ask();
+    $('from').max=Math.max(0,v.duration-.3);$('from').value=0;$('to').max=v.duration;$('to').value=stopAt=v.duration;peek=reset=false;spans();view('who');size();ask();
   }catch(e){fail(e)}
 }
-async function shift(){ // 시작 장면 옮기기. 손을 움직이는 동안 마지막 위치만 처리
+const GAP=.3; // 시작과 끝 사이에 남기는 최소 시간(초)
+const spans=()=>{$('fromt').textContent=start.toFixed(1)+'초';$('tot').textContent=stopAt.toFixed(1)+'초'};
+function pickStart(){
+  start=Math.max(0,Math.min(+$('from').value,stopAt-GAP));$('from').value=start;peek=false;reset=true;spans();shift();
+}
+// 끝 장면을 끄는 동안에는 그 장면을 보여주고, 손을 떼면 시작 장면으로 돌아온다. 고른 사람과 바벨은 그대로 둔다
+function pickStop(){
+  const t=$('to'),last=Math.floor(v.duration/.05+1e-6)*.05; // 막대는 0.05초 단위라 맨 끝이면 영상 끝으로 본다
+  stopAt=+t.value>=last-.01?v.duration:Math.max(+t.value,start+GAP);t.value=stopAt;peek=true;spans();shift();
+}
+async function shift(){ // 장면 옮기기. 손을 움직이는 동안 마지막 위치만 처리
   if(moving){moving=2;return}moving=1;
-  try{do{moving=1;start=+$('from').value;await seek(start);await paint()}while(moving===2);if(!$('who').hidden)ask()}catch(e){fail(e)}finally{moving=0}
+  try{do{moving=1;await seek(peek?Math.min(stopAt,v.duration-.02):start);await paint()}while(moving===2);if(!$('who').hidden)settle()}catch(e){fail(e)}finally{moving=0}
+}
+
+function settle(){
+  if(reset){reset=false;ask();return}
+  if(peek){clear();$('hint').textContent='끝 장면입니다. 손을 떼면 시작 장면으로 돌아갑니다.';return}
+  clear();if(me)render(me,barN());setStep(step);if(step===1)$('hint').textContent=me?OTHER:ASK;
 }
 
 async function analyze(){
-  const id=++run;v.pause();frames=[];stats={};view('busy');say('준비 중',null);scrollTo(0,0);
+  const id=++run;v.pause();frames=[];stats={};peek=false;view('busy');say('준비 중',null);scrollTo(0,0);
   try{
     await ready(id);check(id);await seek(start);await paint();check(id);
     const S=videoSize(),first=body(me,S),follow=bar&&tracker(bar,first.L,first.top,pixels,S),next=follower(me,detect,S);
-    const end=Math.min(v.duration,start+MAXS),dur=end-start,N=Math.max(1,Math.floor(dur*FPS)),t0=performance.now();
+    const end=Math.min(stopAt,start+MAXS),dur=end-start,N=Math.max(1,Math.floor(dur*FPS)),t0=performance.now();
     let ai=0;
     for(let i=0;i<N;i++){
       const t=Math.min(start+i/FPS,v.duration-.02);await seek(Math.min(t+.008,v.duration-.02));await paint();check(id); // 장면 경계를 피한다
@@ -83,7 +100,7 @@ async function analyze(){
       say(`관절 찾는 중 ${i+1}/${N}`+(i>8?`, 약 ${Math.ceil(left)}초 남음`:''),(i+1)/N);
     }
     prune(frames);smooth(frames);smoothBar(frames);
-    stats={sec:(performance.now()-t0)/1000,ms:ai/N,N,dur,end,cut:v.duration-start>MAXS+.1,lost:frames.filter(f=>!f.p).length};
+    stats={sec:(performance.now()-t0)/1000,ms:ai/N,N,dur,end,cut:stopAt-start>MAXS+.1,lost:frames.filter(f=>!f.p).length};
     finish();
   }catch(e){fail(e)}
 }
@@ -105,9 +122,9 @@ function finish(){
   $('tips').replaceChildren(...shots.map(t=>Object.assign(document.createElement('li'),{textContent:t})));
   $('bars').innerHTML=names.map((n,j)=>`<div class="b${rate[j]<90?' low':''}"><span>${n}</span><i><b style="width:${rate[j]}%"></b></i><span>${rate[j]}%</span></div>`).join('');
   $('speed').textContent=`${stats.dur.toFixed(1)}초 영상을 ${stats.sec.toFixed(1)}초에 분석했습니다. 한 장에 ${Math.round(stats.ms)}ms.`;
-  lows=findBottoms(frames,near,S);values=lows.map(q=>({t:q.t,...measureBottom(frames,q,near,S,meL())}));listLows();listMeasures();listAdvice(wide);offer({hasBar:!!bar,values,fixes,tips});
-  $('out').value=['[스쿼트 관절선 시험 결과]',$('verdict').textContent,names.map((n,j)=>n+' '+rate[j]+'%').join(', '),barLine(S),lowLine(),...measureLines(),...fixes.map(t=>'고칠 점: '+t),
-    `기준 쪽: ${near?'오른쪽':'왼쪽'}, 어깨 폭/몸통 비율 ${wide.toFixed(2)}`,$('speed').textContent,`영상 ${S.W}x${S.H}, ${stats.N}장, 놓친 장면 ${stats.lost}장, 시작 ${start.toFixed(1)}초`,navigator.userAgent].join('\n');
+  ({squats:lows,skipped}=splitSquats(findBottoms(frames,near,S)));values=lows.map(q=>({t:q.t,...measureBottom(frames,q,near,S,meL())}));listLows();listMeasures();listAdvice(wide);offer({hasBar:!!bar,values,fixes,tips});
+  $('out').value=['[스쿼트 관절선 시험 결과]',$('verdict').textContent,names.map((n,j)=>n+' '+rate[j]+'%').join(', '),barLine(S),lowLine(),...skipped.length?[skipLine()]:[],...measureLines(),...fixes.map(t=>'고칠 점: '+t),
+    `기준 쪽: ${near?'오른쪽':'왼쪽'}, 어깨 폭/몸통 비율 ${wide.toFixed(2)}`,$('speed').textContent,`영상 ${S.W}x${S.H}, ${stats.N}장, 놓친 장면 ${stats.lost}장, 시작 ${start.toFixed(1)}초, 끝 ${stats.end.toFixed(1)}초`,navigator.userAgent].join('\n');
   $('out').hidden=true;$('copy').textContent='결과 복사';
   view('ctl');$('res').hidden=false;$('seek').min=start;$('seek').max=stats.end;wave();v.currentTime=start;$('seek').value=start;show();
 }
@@ -118,6 +135,7 @@ function barLine(S){
 }
 const lowName=q=>q.t.toFixed(1)+'초'+(q.sure?'':' (판단 불가)');
 const lowLine=()=>'앉은 순간: '+(lows.map(lowName).join(', ')||'찾지 못함');
+const skipLine=()=>`얕은 움직임 ${skipped.length}개는 뺐습니다: ${skipped.map(q=>q.t.toFixed(1)+'초').join(', ')}`;
 const goLow=q=>{v.pause();v.currentTime=Math.min(q.t+.008,v.duration-.02)}; // 장면 경계를 피한다
 const measureLines=()=>values.map(m=>measureRow(m,!!bar)).map(([t,d,l,r])=>`${t}: 골반 ${d}, 기울기 ${l}, 일어나는 시간 ${r}`);
 function listMeasures(){
@@ -141,7 +159,7 @@ function listAdvice(wide){
   $('fix').replaceChildren(...fixes.map(t=>Object.assign(document.createElement('li'),{textContent:t})));$('ask').hidden=!tips.length;$('fixnote').textContent=notes.join(' ');
 }
 function listLows(){
-  $('lows').textContent=!lows.length?'앉은 순간을 찾지 못했습니다. 앉았다가 일어서는 모습이 모두 나와야 합니다.':lows.every(q=>q.sure)?'':'판단 불가는 그 근처에서 몸을 놓친 장면이 있다는 뜻입니다.';
+  $('lows').textContent=!lows.length?'앉은 순간을 찾지 못했습니다. 앉았다가 일어서는 모습이 모두 나와야 합니다.':[skipped.length?skipLine()+'.':'',lows.every(q=>q.sure)?'':'판단 불가는 그 근처에서 몸을 놓친 장면이 있다는 뜻입니다.'].filter(Boolean).join(' ');
   $('jump').replaceChildren(...lows.map(q=>{const b=Object.assign(document.createElement('button'),{textContent:lowName(q)});b.setAttribute('aria-label','앉은 순간 '+lowName(q)+'로 이동');b.onclick=()=>goLow(q);return b}));
 }
 function show(){
@@ -176,14 +194,14 @@ $('seek').onclick=e=>{
   const q=lows.reduce((a,c)=>far(c)<far(a)?c:a);if(far(q)<20)goLow(q);
 };
 $('stop').onclick=()=>{run++;home()};
-$('s1').onclick=()=>{setStep(1);$('hint').textContent=me?'다른 사람을 고르려면 그 사람 몸통을 누르세요.':ASK};
+$('s1').onclick=()=>{setStep(1);$('hint').textContent=me?OTHER:ASK};
 $('s2').onclick=()=>setStep(2);
 $('zoom').onclick=e=>{const b=e.currentTarget.getBoundingClientRect();bar=[bar[0]+((e.clientX-b.left)/b.width*280-140)/zs,bar[1]+((e.clientY-b.top)/b.height*280-140)/zs];render(me,barN());setStep(2)};
-$('from').oninput=shift;
+$('from').oninput=pickStart;$('to').oninput=pickStop;$('to').onchange=()=>{peek=false;shift()};
 $('go').onclick=()=>{if(me&&!moving)analyze()};
 $('back').onclick=()=>$('file').click();
 $('stage').onclick=e=>{if($('who').hidden||moving)return;const b=v.getBoundingClientRect();choose([(e.clientX-b.left)/b.width*v.videoWidth,(e.clientY-b.top)/b.height*v.videoHeight])};
-$('again').onclick=async()=>{const id=++run;v.pause();try{await ready(id);view('who');size();scrollTo(0,0);$('from').value=start;await seek(start);await paint();check(id);ask()}catch(e){fail(e)}};
+$('again').onclick=async()=>{const id=++run;v.pause();try{await ready(id);view('who');size();scrollTo(0,0);$('from').value=start;peek=reset=false;await seek(start);await paint();check(id);ask()}catch(e){fail(e)}};
 $('copy').onclick=async e=>{const b=e.currentTarget;try{await navigator.clipboard.writeText($('out').value);b.textContent='복사했습니다'}catch{$('out').hidden=false;$('out').select();b.textContent='아래 글을 복사하세요'}};
 $('save').onclick=save;
 for(const i of['file','file2'])$(i).onchange=e=>{file=e.target.files[0];e.target.value='';if(!file)return;if(url)URL.revokeObjectURL(url);url=URL.createObjectURL(file);open()};

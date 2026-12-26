@@ -1,6 +1,6 @@
 // 기록 만들기, 파일로 바꾸기, 되읽기. 영상과 사진은 넣지 않는다. DOM과 저장소를 쓰지 않는다.
 const r=n=>n==null?null:Math.round(n*1e3)/1e3;
-const KINDS=['hips','shallow','lean','slow'],RULE_KEYS=['depth','slack','hipBar','lean','slow'];
+const KINDS=['hips','shallow','lean','slow'],RULE_KEYS=['fall','depth','slack','hipBar','lean','slow'];
 const num=(n,lo,hi)=>typeof n==='number'&&n>=lo&&n<=hi;
 
 // 입력 글을 kg로 바꾼다. 비우면 null, 잘못 적었으면 undefined

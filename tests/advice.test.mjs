@@ -44,5 +44,5 @@ test('문장: 몇 번째, 몇 초, 측정값, 떠올릴 말이 들어간다',()=
   assert.equal(tipText(a),'2번째(5.0초), 3번째(9.0초)에 상체가 처음보다 12도, 15도 더 숙여졌습니다. 일어설 때 가슴과 엉덩이를 같이 올려보세요.');
   for(const o of[{hipBar:Infinity},{hipBar:2},{drop:-9},{lean:40},{rise:2}]){const t=tipText(advise([m(1),m(5,o)])[0]);assert.match(t,/^2번째\(5\.0초\)에 .*보세요\.$/);assert.doesNotMatch(t,/NaN|undefined|Infinity|허리|발뒤꿈치|무릎이 모/)}
   for(const k of['hips','shallow','lean','slow'])assert.doesNotMatch(keptText({kind:k,base:1,worst:{n:1,t:1,value:1}}),/NaN|undefined/);
-  assert.equal(Object.keys(RULES).length,5);
+  assert.equal(Object.keys(RULES).length,6);
 });
