@@ -9,6 +9,7 @@
 
 # 개인 기록: 본인 영상에서 내보낸 좌표. 직접 만든 가짜 좌표(synthetic-*.json)만 커밋한다
 squat-coords-*.json
+squat-records-*.json
 tests/fixtures/*.json
 !tests/fixtures/synthetic-*.json
 records/

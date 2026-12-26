@@ -9,6 +9,8 @@ import{findBottoms,measureBottom}from'./squat.js';
 import{advise}from'./advice.js';
 import{clear,size,draw,drawZoom,drawWave}from'./draw.js';
 import{buildExport,exportName}from'./export.js';
+import{pct,measureRow}from'./text.js';
+import{download,table,offer}from'./log.js';
 
 const $=i=>document.getElementById(i),FPS=15,MAXS=60;
 let run=0,frames=[],near=0,url,file,stats={},both=false,start=0,me=null,bar=null,step=1,moving=0,zs=1,lows=[],values=[];
@@ -20,10 +22,11 @@ const ready=id=>engine(say,()=>check(id));
 const meL=()=>body(me,videoSize()).L;
 const render=(p,b)=>draw(p,b,{frames,near,both,done:!$('ctl').hidden});
 
-const view=n=>{for(const i of['busy','who','ctl'])$(i).hidden=i!==n;$('intro').hidden=true;$('work').hidden=false;$('res').hidden=true;$('err').hidden=true};
+const view=n=>{for(const i of['busy','who','ctl'])$(i).hidden=i!==n;$('intro').hidden=true;$('work').hidden=false;$('res').hidden=true;$('err').hidden=true;$('log').hidden=n!=='ctl'};
+const home=()=>{$('work').hidden=true;$('intro').hidden=false;$('log').hidden=false};
 function fail(e){
   if(e instanceof Stop)return;
-  $('work').hidden=true;$('intro').hidden=false;$('err').hidden=false;
+  home();$('err').hidden=false;
   $('errmsg').textContent=(e?.message||String(e));console.error(e);
 }
 
@@ -88,7 +91,7 @@ async function analyze(){
 // 결과
 function finish(){
   const S=videoSize(),sum=summarize(frames,!!bar,S);
-  if(!sum){$('work').hidden=true;$('intro').hidden=false;$('err').hidden=false;$('errmsg').textContent='영상에서 사람을 찾지 못했습니다. 전신이 나오는 밝은 영상으로 해보세요.';return}
+  if(!sum){home();$('err').hidden=false;$('errmsg').textContent='영상에서 사람을 찾지 못했습니다. 전신이 나오는 밝은 영상으로 해보세요.';return}
   near=sum.near;const{rate,wide}=sum,names=[...NAMES];if(bar)names[0]='바벨 끝';
   const low=Math.min(...rate),tips=[];
   const bad=names.filter((n,j)=>rate[j]<90);
@@ -102,7 +105,7 @@ function finish(){
   $('tips').replaceChildren(...tips.map(t=>Object.assign(document.createElement('li'),{textContent:t})));
   $('bars').innerHTML=names.map((n,j)=>`<div class="b${rate[j]<90?' low':''}"><span>${n}</span><i><b style="width:${rate[j]}%"></b></i><span>${rate[j]}%</span></div>`).join('');
   $('speed').textContent=`${stats.dur.toFixed(1)}초 영상을 ${stats.sec.toFixed(1)}초에 분석했습니다. 한 장에 ${Math.round(stats.ms)}ms.`;
-  lows=findBottoms(frames,near,S);values=lows.map(q=>({t:q.t,...measureBottom(frames,q,near,S,meL())}));listLows();listMeasures();listAdvice(wide);
+  lows=findBottoms(frames,near,S);values=lows.map(q=>({t:q.t,...measureBottom(frames,q,near,S,meL())}));listLows();listMeasures();listAdvice(wide);offer({hasBar:!!bar,values,fixes});
   $('out').value=['[스쿼트 관절선 시험 결과]',$('verdict').textContent,names.map((n,j)=>n+' '+rate[j]+'%').join(', '),barLine(S),lowLine(),...measureLines(),...fixes.map(t=>'고칠 점: '+t),
     `기준 쪽: ${near?'오른쪽':'왼쪽'}, 어깨 폭/몸통 비율 ${wide.toFixed(2)}`,$('speed').textContent,`영상 ${S.W}x${S.H}, ${stats.N}장, 놓친 장면 ${stats.lost}장, 시작 ${start.toFixed(1)}초`,navigator.userAgent].join('\n');
   $('out').hidden=true;$('copy').textContent='결과 복사';
@@ -116,13 +119,10 @@ function barLine(S){
 const lowName=q=>q.t.toFixed(1)+'초'+(q.sure?'':' (판단 불가)');
 const lowLine=()=>'앉은 순간: '+(lows.map(lowName).join(', ')||'찾지 못함');
 const goLow=q=>{v.pause();v.currentTime=Math.min(q.t+.008,v.duration-.02)}; // 장면 경계를 피한다
-const NA='판단 불가',LEVEL={0:'무릎과 비슷',1:'무릎보다 낮음','-1':'무릎보다 높음'};
-const pct=d=>{const n=Math.round(d);return(n>0?'아래 ':n<0?'위 ':'')+Math.abs(n)+'%'};
-const measured=()=>values.map(m=>[m.t.toFixed(1)+'초',m.level==null?NA:`${LEVEL[m.level]} (${pct(m.drop)})`,m.lean!=null?Math.round(m.lean)+'°':!bar?'재지 않음':NA,m.rise==null?NA:m.rise.toFixed(1)+'초']);
-const measureLines=()=>measured().map(([t,d,l,r])=>`${t}: 골반 ${d}, 기울기 ${l}, 일어나는 시간 ${r}`);
+const measureLines=()=>values.map(m=>measureRow(m,!!bar)).map(([t,d,l,r])=>`${t}: 골반 ${d}, 기울기 ${l}, 일어나는 시간 ${r}`);
 function listMeasures(){
   $('meas').hidden=!lows.length;
-  $('rows').replaceChildren(...measured().map(c=>{const r=document.createElement('tr');r.append(...c.map(t=>Object.assign(document.createElement('td'),{textContent:t})));return r}));
+  table($('rows'),values,!!bar);
 }
 // 고칠 점 문장. 근거 장면과 측정값을 반드시 붙인다
 const each=(a,f)=>a.items.map(q=>`${q.t.toFixed(1)}초 장면 ${f(q.value)}`).join(', ');
@@ -166,9 +166,7 @@ const tick=()=>{
   $('seek').value=v.currentTime;show();if(!v.paused)requestAnimationFrame(tick)};
 function save(){
   const data=buildExport({frames,size:videoSize(),fps:FPS,start,near,hasBar:!!bar});
-  const u=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}));
-  const a=Object.assign(document.createElement('a'),{href:u,download:exportName(new Date())});
-  document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),60000);
+  download(exportName(new Date()),JSON.stringify(data));
 }
 
 v.addEventListener('play',()=>{if(!$('ctl').hidden){$('play').textContent='멈춤';tick()}});
@@ -185,7 +183,7 @@ $('seek').onclick=e=>{
   if(!e.detail||Math.abs(e.clientX-downX)>8||!lows.length)return;
   const q=lows.reduce((a,c)=>far(c)<far(a)?c:a);if(far(q)<20)goLow(q);
 };
-$('stop').onclick=()=>{run++;$('work').hidden=true;$('intro').hidden=false};
+$('stop').onclick=()=>{run++;home()};
 $('s1').onclick=()=>{setStep(1);$('hint').textContent=me?'다른 사람을 고르려면 그 사람 몸통을 누르세요.':ASK};
 $('s2').onclick=()=>setStep(2);
 $('zoom').onclick=e=>{const b=e.currentTarget.getBoundingClientRect();bar=[bar[0]+((e.clientX-b.left)/b.width*280-140)/zs,bar[1]+((e.clientY-b.top)/b.height*280-140)/zs];render(me,barN());setStep(2)};

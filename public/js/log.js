@@ -1,0 +1,58 @@
+// 기록 저장과 지난 기록 화면
+import{allRecords,putRecords,removeRecord}from'./store.js';
+import{parseWeight,makeRecord,exportRecords,importRecords,onlyNew,newestFirst}from'./records.js';
+import{measureRow,dayText,stamp}from'./text.js';
+
+const $=i=>document.getElementById(i),el=(t,p={},...c)=>{const e=Object.assign(document.createElement(t),p);e.append(...c);return e};
+let now=null; // 지금 결과 화면의 분석 {id, at, hasBar, values, fixes}
+
+export function download(name,text){
+  const u=URL.createObjectURL(new Blob([text],{type:'application/json'})),a=el('a',{href:u,download:name});
+  document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),60000);
+}
+export const table=(rows,values,hasBar)=>rows.replaceChildren(...values.map(m=>el('tr',{},...measureRow(m,hasBar).map(t=>el('td',{textContent:t})))));
+
+const note=t=>{$('lognote').textContent=t};
+const broken=(what,e)=>{console.error(e);return what+' 브라우저의 개인정보 보호 모드이거나 저장 공간이 부족할 수 있습니다.'};
+function item(q){
+  const name=dayText(new Date(q.at))+(q.weight==null?'':`, ${q.weight}kg`),d=el('details',{},el('summary',{textContent:name}));
+  const fix=el('ul');fix.append(...q.fixes.map(t=>el('li',{textContent:t})));d.append(fix);
+  if(q.bottoms.length){
+    const body=el('tbody');table(body,q.bottoms,q.hasBar);
+    d.append(el('table',{},el('thead',{},el('tr',{},...['장면','골반 위치','기울기','일어나는 시간'].map(t=>el('th',{textContent:t})))),body));
+  }
+  const del=el('button',{textContent:'이 기록 지우기'});
+  del.onclick=async()=>{
+    if(!confirm(name+' 기록을 지울까요? 되돌릴 수 없습니다.'))return;
+    try{await removeRecord(q.id);if(now?.id===q.id)ready();note('기록을 지웠습니다.');await list()}catch(e){note(broken('지우지 못했습니다.',e))}
+  };
+  d.append(del);return d;
+}
+export async function list(){
+  try{
+    const all=newestFirst(await allRecords());
+    $('logs').replaceChildren(...all.length?all.map(item):[el('p',{className:'note',textContent:'아직 저장한 기록이 없습니다.'})]);
+    $('logout').disabled=!all.length;
+  }catch(e){note(broken('기록을 읽지 못했습니다.',e))}
+}
+const ready=()=>{$('keep').textContent='기록 저장';$('keepnote').textContent=''};
+export function offer(a){now={id:Date.now().toString(36)+Math.random().toString(36).slice(2,10),at:new Date(),...a};$('kg').value='';ready()}
+
+$('keep').onclick=async()=>{
+  const weight=parseWeight($('kg').value);
+  if(weight===undefined){$('keepnote').textContent='중량은 0보다 크고 500 이하인 숫자로 적어주세요.';return}
+  const q=makeRecord({...now,weight});
+  try{
+    await putRecords([q]);navigator.storage?.persist?.().catch(()=>{});
+    if(now?.id===q.id){$('keep').textContent='중량 고쳐서 다시 저장';$('keepnote').textContent=`저장했습니다. ${weight==null?'중량은 적지 않았습니다.':weight+'kg'}`}
+    note('');await list();
+  }catch(e){$('keepnote').textContent=broken('저장하지 못했습니다.',e)}
+};
+$('logout').onclick=async()=>{try{download(`squat-records-${stamp(new Date())}.json`,exportRecords(newestFirst(await allRecords())))}catch(e){note(broken('내보내지 못했습니다.',e))}};
+$('logpick').onclick=()=>$('login').click();
+$('login').onchange=async e=>{
+  const f=e.target.files[0];e.target.value='';if(!f)return;
+  let got;try{if(f.size>2e7)throw new Error('기록 파일이 너무 큽니다.');got=importRecords(await f.text())}catch(x){note(x.message);return}
+  try{const add=onlyNew(await allRecords(),got);await putRecords(add);await list();note(`기록 ${add.length}개를 불러왔습니다.`+(got.length>add.length?` 이미 있는 ${got.length-add.length}개는 건너뛰었습니다.`:''))}catch(x){note(broken('불러오지 못했습니다.',x))}
+};
+list();
