@@ -11,5 +11,6 @@ const work=async(mode,f)=>{
   return new Promise((ok,no)=>{t.oncomplete=()=>ok(q?.result);t.onerror=t.onabort=()=>no(t.error)});
 };
 export const allRecords=()=>work('readonly',s=>s.getAll());
-export const putRecords=list=>work('readwrite',s=>{for(const q of list)s.put(q)});
+// gone: 함께 지울 기록의 id. 넣기와 지우기가 모두 되거나 모두 안 된다
+export const putRecords=(list,gone)=>work('readwrite',s=>{if(gone)s.delete(gone);for(const q of list)s.put(q)});
 export const removeRecord=id=>work('readwrite',s=>{s.delete(id)});

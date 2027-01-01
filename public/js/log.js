@@ -1,12 +1,16 @@
-// 기록 저장과 지난 기록 화면
+// 기록 저장, 지난 기록, 설정 화면
 import{allRecords,putRecords,removeRecord}from'./store.js';
-import{parseWeight,makeRecord,exportRecords,importRecords,onlyNew,newestFirst}from'./records.js';
-import{measureRow,dayText,stamp,fixText,sheetRow,ANSWER}from'./text.js';
+import{parseWeight,parseEffort,isDay,dayOf,fill,makeRecord,exportRecords,importRecords,onlyNew,newestFirst,findSame,sameVideo,takeOver}from'./records.js';
+import{measureRow,dayText,shotText,stamp,fixText,sheetRow,ANSWER,OWN,BAR,EMPTY}from'./text.js';
+import{findPast,pastText}from'./compare.js';
+import{loadSettings,saveSettings,parseWeek}from'./settings.js';
+import{askUser}from'./dialog.js';
 import{RULES}from'./advice.js';
 
 const $=i=>document.getElementById(i),el=(t,p={},...c)=>{const e=Object.assign(document.createElement(t),p);e.append(...c);return e};
 export const BAD_KG='중량은 0보다 크고 500 이하인 숫자로 적어주세요.';
-let now=null; // 지금 결과 화면의 분석 {id, at, weight, hasBar, values, fixes, tips}
+export const BAD_HARD='힘든 정도는 1에서 10 사이로, 0.5 단위로 적어주세요.',BAD_DAY='촬영 날짜는 오늘이나 그 전으로 골라주세요.';
+let now=null; // 지금 결과 화면의 분석 {id, at, weight, date, effort, own, barPos, hasBar, values, fixes, tips, wrote}
 
 function download(name,text){
   const u=URL.createObjectURL(new Blob([text],{type:'application/json'})),a=el('a',{href:u,download:name});
@@ -29,8 +33,30 @@ async function copyLine(q,b){
   try{await navigator.clipboard.writeText(text);b.textContent='복사했습니다';setTimeout(()=>{b.textContent=LINE},2000)}
   catch{const box=el('textarea',{className:'copy',readOnly:true,value:text});box.setAttribute('aria-label','운동일지 한 줄');row.after(box);box.select();b.textContent='아래 글을 복사하세요'}
 }
+const saved=async()=>(await allRecords()).map(fill); // 예전 기록에 없던 항목은 비어 있다
+const own=q=>q.own==null?null:q.own?'yes':'no';
+const choice=(label,names,value)=>{const s=el('select',{},...Object.entries({'':EMPTY,...names}).map(([k,t])=>el('option',{value:k,textContent:t})));s.value=value??'';s.setAttribute('aria-label',label);return s};
+const line=(label,input)=>el('label',{className:'set'},el('span',{textContent:label}),input);
+// 지난 기록에서 촬영 날짜, 힘든 정도, 본인 영상, 바 위치를 고친다
+function editor(q){
+  const day=el('input',{type:'date',value:q.date??'',max:dayOf(new Date())}),hard=el('input',{type:'text',inputMode:'decimal',value:q.effort??'',placeholder:'예: 8'}),mine=choice('본인 영상',OWN,own(q)),bar=choice('바 위치',BAR,q.barPos);
+  const go=el('button',{textContent:'고친 내용 저장'}),msg=el('p',{className:'note'});msg.setAttribute('role','status');
+  go.onclick=()=>turn(async()=>{
+    const date=day.value||null,effort=parseEffort(hard.value);
+    if(day.validity.badInput||date&&(!isDay(date)||date>dayOf(new Date()))){msg.textContent=BAD_DAY;return}
+    if(effort===undefined){msg.textContent=BAD_HARD;return}
+    const set={date,effort,own:mine.value?mine.value==='yes':null,barPos:bar.value||null};
+    try{
+      const old=(await saved()).find(o=>o.id===q.id);if(!old)throw new Error('지워진 기록입니다.');
+      await putRecords([{...old,...set}]);if(now?.id===q.id){Object.assign(now,set);$('hard2').value=effort??'';about()}
+      await list();note('기록을 고쳤습니다.');
+    }catch(e){msg.textContent=broken('고치지 못했습니다.',e)}
+  });
+  return el('details',{className:'edit'},el('summary',{textContent:'기록 고치기'}),line('촬영 날짜',day),line('힘든 정도(1~10)',hard),line('본인 영상',mine),line('바 위치',bar),el('div',{className:'row'},go),msg);
+}
 function item(q){
-  const name=dayText(new Date(q.at))+(q.weight==null?'':`, ${q.weight}kg`),d=el('details',{},el('summary',{textContent:name}));
+  const name=shotText(q)+(q.weight==null?'':`, ${q.weight}kg`),d=el('details',{},el('summary',{textContent:name}));d.dataset.id=q.id;
+  d.append(el('p',{className:'note',textContent:`힘든 정도 ${q.effort??EMPTY}, 본인 영상 ${q.own==null?EMPTY:q.own?'맞음':'아님'}, 바 위치 ${BAR[q.barPos]??EMPTY}. 분석한 때 ${dayText(new Date(q.at))}`}));
   const fix=el('ul');fix.append(...q.fixes.map((_,i)=>el('li',{textContent:fixText(q,i)})));d.append(fix);
   if(q.bottoms.length){
     const body=el('tbody');table(body,q.bottoms,q.hasBar);
@@ -39,17 +65,18 @@ function item(q){
   const del=el('button',{textContent:'이 기록 지우기'});
   del.onclick=async()=>{
     if(!confirm(name+' 기록을 지울까요? 되돌릴 수 없습니다.'))return;
-    try{await removeRecord(q.id);if(now?.id===q.id){now.weight=null;for(const a of now.tips)a.answer=null;ready()}note('기록을 지웠습니다.');await list()}catch(e){note(broken('지우지 못했습니다.',e))}
+    try{await removeRecord(q.id);if(now?.id===q.id){for(const a of now.tips)a.answer=null;ready()}note('기록을 지웠습니다.');await list()}catch(e){note(broken('지우지 못했습니다.',e))}
   };
   const copy=el('button',{textContent:LINE});copy.onclick=()=>copyLine(q,copy);
-  d.append(el('div',{className:'row'},copy,del));return d;
+  d.append(editor(q),el('div',{className:'row'},copy,del));return d;
 }
 let have=[]; // 화면에 보이는 기록. 공유 창은 누른 즉시 열어야 해서 내보낼 때 다시 읽지 않는다
 export async function list(){
   try{
-    const all=have=newestFirst(await allRecords());
+    const all=have=newestFirst(await saved()),open=new Set([...$('logs').querySelectorAll('details[open][data-id]')].map(d=>d.dataset.id));
     $('logs').replaceChildren(...all.length?all.map(item):[el('p',{className:'note',textContent:'아직 저장한 기록이 없습니다. 홈 화면 앱과 사파리는 기록을 따로 보관할 수 있습니다. 사파리에서 쓰던 기록이 있으면, 사파리에서 "기록 내보내기"로 파일을 저장한 뒤 아래 버튼으로 불러오세요.'})]);
-    $('logpick').textContent=all.length?'기록 불러오기':'사파리에서 내보낸 기록 불러오기';
+    for(const d of $('logs').children)if(open.has(d.dataset.id))d.open=true;
+    versus();$('logpick').textContent=all.length?'기록 불러오기':'사파리에서 내보낸 기록 불러오기';
     $('logout').disabled=!all.length;
   }catch(e){note(broken('기록을 읽지 못했습니다.',e))}
 }
@@ -57,35 +84,75 @@ export async function list(){
 const ready=()=>{$('keep').textContent='기록 저장';$('keepnote').textContent='';press()};
 const press=()=>{for(const b of document.querySelectorAll('#fix button'))b.setAttribute('aria-pressed',now.tips[b.dataset.tip].answer===b.dataset.answer)};
 export function offer(a){
-  now={id:Date.now().toString(36)+Math.random().toString(36).slice(2,10),at:new Date(),weight:null,...a,tips:a.tips.map(({kind})=>({kind,answer:null}))};
+  now={id:Date.now().toString(36)+Math.random().toString(36).slice(2,10),at:new Date(),apart:new Set(),...a,tips:a.tips.map(({kind})=>({kind,answer:null}))};
   [...$('fix').children].forEach((li,i)=>{if(now.tips[i])li.append(el('div',{className:'row'},...Object.entries(ANSWER).map(([k,t])=>{
     const b=el('button',{textContent:t});b.dataset.tip=i;b.dataset.answer=k;b.onclick=()=>answer(i,k);return b})))});
-  $('kg').value=now.weight??'';$('line').textContent=LINE;document.querySelector('#keepbox .copy')?.remove();ready();
+  $('kg').value=now.weight??'';$('hard2').value=now.effort??'';about();versus();$('line').textContent=LINE;document.querySelector('#keepbox .copy')?.remove();ready();
 }
+// 지금 분석에 딸린 것을 알린다
+const about=()=>{$('about').textContent=`촬영 날짜 ${now.date==null?EMPTY:shotText(now)}, 본인 영상 ${now.own?'맞음':'아님'}, 바 위치 ${BAR[now.barPos]??EMPTY}. 저장한 뒤 지난 기록에서 고칠 수 있습니다.`};
+const record=q=>makeRecord({...q,rules:RULES});
+// 지난 기록과의 비교 한 줄. 비교할 기록이 없으면 비운다
+function versus(){
+  if(!now)return;const weight=parseWeight($('kg').value),q=record({...now,weight:weight??null}),old=findPast(have,q);
+  $('versus').textContent=old?pastText(old,q):'';
+}
+$('kg').oninput=versus;
+// 지금 분석. 사람을 다시 고를 때 적은 것을 이어 쓴다
+export const current=()=>({...now,weight:parseWeight($('kg').value)??null,effort:parseEffort($('hard2').value)??null});
+// 저장은 한 번에 하나씩 차례로 한다. 묻는 창이 겹치지 않게 한다
+let last=Promise.resolve();
+const turn=f=>last=last.then(f,f);
+// 결과 화면에 적은 중량과 힘든 정도를 읽는다. 잘못 적었으면 글을 돌려준다
+function typed(){
+  const weight=parseWeight($('kg').value),effort=parseEffort($('hard2').value);
+  return weight===undefined?BAD_KG:effort===undefined?BAD_HARD:{weight,effort};
+}
+// 저장한다. 같은 영상의 기록이 있으면 먼저 묻고, 고르기 전에는 아무것도 바꾸지 않는다. 취소하면 false
 async function keep(q){
-  await putRecords([makeRecord({...q,rules:RULES})]);navigator.storage?.persist?.().catch(()=>{});
-  if(now===q){$('keep').textContent='중량 고쳐서 다시 저장';$('keepnote').textContent=`저장했습니다. ${q.weight==null?'중량은 적지 않았습니다.':q.weight+'kg'}`}
-  note('');await list();
+  const old=findSame((await saved()).filter(o=>!q.apart.has(o.id)),record(q));let kept='';
+  if(old){
+    const got=await askUser(['같은 영상을 분석한 기록이 있습니다.',`${shotText(old)}${old.weight==null?'':`, ${old.weight}kg`} (분석한 때 ${dayText(new Date(old.at))})`,'바꾸면 측정값과 고칠 점이 새 결과로 바뀝니다. 이번에 새로 적지 않은 촬영 날짜, 힘든 정도, 맞음/틀림 답은 기존 것을 남깁니다.'],{swap:'기존 기록 바꾸기',apart:'따로 저장',no:'취소'});
+    if(got==='swap'){
+      const next=takeOver(old,q,q.wrote),was=q.id;await putRecords([record(next)],was);Object.assign(q,next);kept='기존 기록을 바꿨습니다.';
+    }else if(got==='apart'){const me=record(q);await putRecords([me]);for(const o of await saved())if(o.id!==q.id&&sameVideo(o,me))q.apart.add(o.id)}
+    else return false;
+  }else await putRecords([record(q)]);
+  navigator.storage?.persist?.().catch(()=>{});
+  if(now===q){press();$('hard2').value=q.effort??'';about();$('keep').textContent='고쳐서 다시 저장';$('keepnote').textContent=`${kept||'저장했습니다.'} ${q.weight==null?'중량은 적지 않았습니다.':q.weight+'kg'}`}
+  note('');await list();return true;
 }
-// 같은 답을 다시 누르면 답을 지운다. 저장하지 못했으면 원래대로 돌린다
-async function answer(i,k){
-  const q=now,a=q.tips[i],old=a.answer,kg=parseWeight($('kg').value);a.answer=old===k?null:k;if(kg!==undefined)q.weight=kg;press();
-  try{await keep(q)}catch(e){a.answer=old;if(now===q){press();$('keepnote').textContent=broken('답을 저장하지 못했습니다.',e)}}
-}
-$('keep').onclick=async()=>{
-  const weight=parseWeight($('kg').value),q=now,old=q.weight;
-  if(weight===undefined){$('keepnote').textContent=BAD_KG;return}
-  q.weight=weight;
-  try{await keep(q)}catch(e){q.weight=old;$('keepnote').textContent=broken('저장하지 못했습니다.',e)}
-};
+const CANCEL='취소했습니다. 저장하지 않았고 기존 기록도 그대로입니다.';
+// 같은 답을 다시 누르면 답을 지운다. 저장하지 못했거나 취소했으면 원래대로 돌린다
+const answer=(i,k)=>turn(async()=>{
+  const q=now,a=q.tips[i],old=a.answer,was={weight:q.weight,effort:q.effort},t=typed();a.answer=old===k?null:k;if(typeof t==='object')Object.assign(q,t);press();
+  const back=m=>{a.answer=old;Object.assign(q,was);if(now===q){press();$('keepnote').textContent=m}};
+  try{if(!await keep(q))back(CANCEL)}catch(e){back(broken('답을 저장하지 못했습니다.',e))}
+});
+$('keep').onclick=()=>turn(async()=>{
+  const t=typed(),q=now,was={weight:q.weight,effort:q.effort};
+  if(typeof t==='string'){$('keepnote').textContent=t;return}
+  Object.assign(q,t);const back=m=>{Object.assign(q,was);if(now===q)$('keepnote').textContent=m};
+  try{if(!await keep(q))back(CANCEL)}catch(e){back(broken('저장하지 못했습니다.',e))}
+});
 $('line').onclick=()=>{
-  const weight=parseWeight($('kg').value);
-  if(weight===undefined){$('keepnote').textContent=BAD_KG;return}
-  copyLine(makeRecord({...now,weight,rules:RULES}),$('line'));
+  const t=typed();
+  if(typeof t==='string'){$('keepnote').textContent=t;return}
+  copyLine(record({...now,...t}),$('line'));
 };
+// 설정
+function showSettings(){const s=loadSettings();$('gkg').value=s.weight??'';$('gday').value=s.date??'';$('week').value=s.week??'';$('pos').value=s.barPos}
+$('setsave').onclick=()=>{
+  const weight=parseWeight($('gkg').value),week=parseWeek($('week').value),date=$('gday').value||null,say=t=>{$('setnote').textContent=t};
+  if(weight===undefined)return say('목표 '+BAD_KG);
+  if($('gday').validity.badInput||date&&!isDay(date))return say('목표 날짜를 다시 골라주세요.');
+  if(week===undefined)return say('일주일 스쿼트 횟수는 1에서 14 사이의 숫자로 적어주세요.');
+  try{saveSettings({weight,date,week,barPos:$('pos').value});say('설정을 저장했습니다.')}catch(e){say(broken('저장하지 못했습니다.',e))}
+};
+showSettings();
 $('logout').onclick=()=>give(`squat-records-${stamp(new Date())}.json`,exportRecords(have)).catch(e=>note(broken('내보내지 못했습니다.',e)));
 // 다른 창에서 저장한 기록도 내보낼 수 있게, 앱으로 돌아올 때 다시 읽는다
-document.addEventListener('visibilitychange',async()=>{if(!document.hidden)try{if(JSON.stringify(newestFirst(await allRecords()))!==JSON.stringify(have))await list()}catch{}});
+document.addEventListener('visibilitychange',async()=>{if(!document.hidden)try{if(JSON.stringify(newestFirst(await saved()))!==JSON.stringify(have))await list()}catch{}});
 $('logpick').onclick=()=>$('login').click();
 $('login').onchange=async e=>{
   const f=e.target.files[0];e.target.value='';if(!f)return;

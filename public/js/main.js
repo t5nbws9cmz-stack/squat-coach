@@ -6,12 +6,14 @@ import{snap,tracker}from'./barbell.js';
 import{prune,smooth,smoothBar}from'./track.js';
 import{NAMES,body,lean,leanRange,depth,summarize,poseAt,barAt}from'./measure.js';
 import{standing,findBottoms,splitSquats,measureBottom}from'./squat.js';
-import{advise,steady}from'./advice.js';
+import{advise,steady,riseBase}from'./advice.js';
 import{clear,size,draw,drawZoom,drawWave}from'./draw.js';
 import{buildExport,exportName}from'./export.js';
 import{measureText,tipText,keptText}from'./text.js';
-import{parseWeight}from'./records.js';
-import{give,table,offer,BAD_KG}from'./log.js';
+import{parseWeight,parseEffort,isDay,dayOf}from'./records.js';
+import{loadSettings}from'./settings.js';
+import{askUser}from'./dialog.js';
+import{give,table,offer,current,BAD_KG,BAD_HARD,BAD_DAY}from'./log.js';
 
 const $=i=>document.getElementById(i),FPS=15,MAXS=60;
 let run=0,frames=[],near=0,url,file,stats={},both=false,start=0,me=null,bar=null,step=1,moving=0,zs=1,lows=[],skipped=[],values=[];
@@ -22,7 +24,15 @@ class Stop extends Error{}
 const check=id=>{if(id!==run)throw new Stop()};
 const ready=id=>engine(say,()=>check(id));
 const meL=()=>body(me,videoSize()).L; // 시작 장면의 몸 길이. 바벨 끝을 확대할 때 쓴다
-let weight=null; // 준비 화면에서 적은 중량(kg)
+let prep={}; // 준비 화면에서 적은 것 {weight, date, effort, own, barPos, wrote}. wrote: 사용자가 직접 고친 항목
+let wrote={};
+function fillPrep(q){$('wt').value=q.weight??'';$('day').max=dayOf(new Date());$('day').value=q.date??'';$('hard').value=q.effort??'';$('mine').checked=q.own!==false;wrote={...q.wrote};$('wtnote').textContent=''}
+// 준비 화면의 글을 읽는다. 잘못 적은 것이 있으면 알리고 null
+function readPrep(){
+  const weight=parseWeight($('wt').value),effort=parseEffort($('hard').value),date=$('day').value||null,own=$('mine').checked;
+  const bad=weight===undefined?BAD_KG:effort===undefined?BAD_HARD:$('day').validity.badInput||date&&(!isDay(date)||date>dayOf(new Date()))?BAD_DAY:'';
+  $('wtnote').textContent=bad;return bad?null:{weight,effort,date,own,barPos:own?loadSettings().barPos:null,wrote:{...wrote}};
+}
 let tall=0; // 서 있을 때의 몸 길이. 깊이는 이것으로 잰다
 const render=(p,b)=>draw(p,b,{frames,near,both,done:!$('ctl').hidden});
 
@@ -62,7 +72,7 @@ function warn(){
 }
 function ask(){me=bar=null;warn();setStep(1);$('hint').textContent=ASK;clear()}
 async function open(){
-  const id=++run;v.pause();frames=[];me=null;start=0;$('wt').value=$('wtnote').textContent='';view('busy');say('영상 여는 중',null);scrollTo(0,0);clear();
+  const id=++run;v.pause();frames=[];me=null;start=0;fillPrep({date:dayOf(new Date())});view('busy');say('영상 여는 중',null);scrollTo(0,0);clear();
   try{
     await load(url);
     check(id);size();if(!isFinite(v.duration)||v.duration<.3)throw new Error('영상 길이를 읽을 수 없습니다.');
@@ -133,7 +143,7 @@ function finish(){
   $('bars').querySelectorAll('i b').forEach((b,j)=>{b.style.width=rate[j]+'%'}); // CSP가 style 속성을 막아서 따로 정한다
   $('speed').textContent=`${stats.dur.toFixed(1)}초 영상을 ${stats.sec.toFixed(1)}초에 분석했습니다. 한 장에 ${Math.round(stats.ms)}ms.`;
   tall=standing(frames,near,S)??meL();
-  ({squats:lows,skipped}=splitSquats(findBottoms(frames,near,S)));values=lows.map(q=>({t:q.t,...measureBottom(frames,q,near,S,tall)}));listLows();listMeasures();listAdvice(wide);offer({weight,hasBar:!!bar,values,fixes,tips});
+  ({squats:lows,skipped}=splitSquats(findBottoms(frames,near,S)));values=lows.map(q=>({t:q.t,...measureBottom(frames,q,near,S,tall)}));listLows();listMeasures();listAdvice(wide);offer({...prep,hasBar:!!bar,values,fixes,tips});
   $('out').value=['[스쿼트 코치 결과]',$('verdict').textContent,names.map((n,j)=>n+' '+rate[j]+'%').join(', '),barLine(S),lowLine(),...skipped.length?[skipLine()]:[],...measureLines(),...fixes.map(t=>'고칠 점: '+t),
     `기준 쪽: ${near?'오른쪽':'왼쪽'}, 어깨 폭/몸통 비율 ${wide.toFixed(2)}`,$('speed').textContent,`영상 ${S.W}x${S.H}, ${stats.N}장, 놓친 장면 ${stats.lost}장, 시작 ${start.toFixed(1)}초, 끝 ${stats.end.toFixed(1)}초`,navigator.userAgent].join('\n');
   $('out').hidden=true;$('copy').textContent='결과 복사';
@@ -164,7 +174,7 @@ function listAdvice(wide){
     if(gaps)notes.push('판단 불가인 값은 빼고 봤습니다.');
     if(!bar)notes.push('바벨 끝을 고르지 않아 기울기와 엉덩이 들림은 보지 않았습니다.');
     if(values.length===1)notes.push('한 번만 앉아서 기울기와 속도의 변화는 비교하지 않았습니다.');
-    else if(bar&&values[0].lean==null||values[0].rise==null)notes.push('처음 앉은 순간을 다 재지 못해 비교하지 못한 항목이 있습니다.');
+    else if(bar&&values[0].lean==null||riseBase(values)==null)notes.push('비교할 앞쪽 회를 다 재지 못해 비교하지 못한 항목이 있습니다.');
   }
   notes.push('기준은 임시값이라 틀릴 수 있습니다. 허리 말림, 무릎 모임, 발뒤꿈치 들림은 보지 않습니다.');
   $('fix').replaceChildren(...fixes.map(t=>Object.assign(document.createElement('li'),{textContent:t})));$('ask').hidden=!tips.length;$('fixnote').textContent=notes.join(' ');
@@ -209,13 +219,18 @@ $('s1').onclick=()=>{setStep(1);$('hint').textContent=me?OTHER:ASK};
 $('s2').onclick=()=>setStep(2);
 $('zoom').onclick=e=>{const b=e.currentTarget.getBoundingClientRect();bar=[bar[0]+((e.clientX-b.left)/b.width*280-140)/zs,bar[1]+((e.clientY-b.top)/b.height*280-140)/zs];render(me,barN());setStep(2)};
 $('from').oninput=pickStart;$('to').oninput=pickStop;$('to').onchange=()=>{peek=false;shift()};
-$('go').onclick=()=>{
-  if(!me||moving)return;const kg=parseWeight($('wt').value);
-  $('wtnote').textContent=kg===undefined?BAD_KG:'';if(kg!==undefined){weight=kg;analyze()}
+$('go').onclick=async()=>{
+  if(!me||moving)return;const q=readPrep();if(!q)return;
+  if(!bar){
+    const id=run,got=await askUser(['바벨 끝을 고르지 않았습니다.','기울기와 엉덩이 들림을 잴 수 없습니다. 그대로 진행할까요?'],{go:'그대로 분석',pick:'바벨 끝 고르기'});
+    if(id!==run||!me||moving)return;if(got==='pick')setStep(2);if(got!=='go')return;
+  }
+  prep=q;analyze();
 };
+$('day').oninput=()=>{wrote.date=true};$('mine').onchange=()=>{wrote.own=true};
 $('back').onclick=()=>$('file').click();
 $('stage').onclick=e=>{if($('who').hidden||moving)return;const b=v.getBoundingClientRect();choose([(e.clientX-b.left)/b.width*v.videoWidth,(e.clientY-b.top)/b.height*v.videoHeight])};
-$('again').onclick=async()=>{const id=++run;v.pause();$('wt').value=$('kg').value;$('wtnote').textContent='';try{await ready(id);view('who');size();scrollTo(0,0);$('from').value=start;peek=reset=false;await seek(start);await paint();check(id);ask()}catch(e){fail(e)}};
+$('again').onclick=async()=>{const id=++run;v.pause();fillPrep(current());try{await ready(id);view('who');size();scrollTo(0,0);$('from').value=start;peek=reset=false;await seek(start);await paint();check(id);ask()}catch(e){fail(e)}};
 $('copy').onclick=async e=>{const b=e.currentTarget;try{await navigator.clipboard.writeText($('out').value);b.textContent='복사했습니다'}catch{$('out').hidden=false;$('out').select();b.textContent='아래 글을 복사하세요'}};
 $('save').onclick=save;
 for(const i of['file','file2'])$(i).onchange=e=>{file=e.target.files[0];e.target.value='';if(!file)return;if(url)URL.revokeObjectURL(url);url=URL.createObjectURL(file);open()};
