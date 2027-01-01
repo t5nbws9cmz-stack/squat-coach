@@ -7,11 +7,11 @@ const m=(t,o={})=>({t,drop:-1,lean:20,rise:1,hipBar:.8,...o});
 const kinds=ms=>advise(ms).map(a=>a.kind);
 
 test('고칠 점: 기준 안이면 아무것도 고르지 않는다',()=>{
-  assert.deepEqual(advise([m(1),m(5,{drop:-3.9,lean:29.9,rise:1.49,hipBar:1.49})]),[]);
+  assert.deepEqual(advise([m(1),m(5,{drop:-2.1,lean:29.9,rise:1.49,hipBar:1.49})]),[]);
   assert.deepEqual(advise([]),[]);
 });
 test('고칠 점: 기준을 넘은 장면과 값을 근거로 붙인다',()=>{
-  assert.deepEqual(advise([m(1),m(5,{drop:-8})]),[{kind:'shallow',base:-1,items:[{n:2,t:5,value:-8}]}]);
+  for(const drop of[-2.3,-8])assert.deepEqual(advise([m(1),m(5,{drop})]),[{kind:'shallow',base:.8,items:[{n:2,t:5,value:drop}]}]);
   assert.deepEqual(advise([m(1),m(5,{lean:30})]),[{kind:'lean',base:20,items:[{n:2,t:5,value:30}]}]);
   assert.deepEqual(advise([m(1),m(5,{rise:1.5})]),[{kind:'slow',base:1,items:[{n:2,t:5,value:1.5}]}]);
   assert.deepEqual(kinds([m(1,{hipBar:Infinity})]),['hips']);
@@ -31,7 +31,7 @@ test('고칠 점: 반복된 수가 같으면 기준을 크게 벗어난 것부�
   assert.deepEqual(kinds([m(1),m(5,{lean:80,rise:1.6}),m(9,{rise:1.6})]),['slow','lean']); // 크기보다 반복이 먼저
 });
 test('잘 유지된 값: 가장 여유 있는 것 하나를 고른다',()=>{
-  assert.deepEqual(steady([m(1),m(5,{lean:21,drop:-3,rise:1.3})]),{kind:'lean',base:20,worst:{n:2,t:5,value:21}});
+  assert.deepEqual(steady([m(1),m(5,{lean:21,drop:-2,rise:1.3})]),{kind:'lean',base:20,worst:{n:2,t:5,value:21}});
   assert.equal(steady([m(1,{drop:2}),m(5,{drop:1,lean:28,rise:1.3})]).kind,'shallow');
 });
 test('잘 유지된 값: 한 번만 앉았거나 못 잰 값으로는 유지됐다고 하지 않는다',()=>{
