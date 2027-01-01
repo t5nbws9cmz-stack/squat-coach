@@ -44,7 +44,7 @@ header small{display:block;font-size:14px;margin-top:10px}
 #wave input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
 #wave:focus-within{outline:3px solid var(--yellow)}
 #ctl p{font-size:14px;color:#c3cad4;margin:4px 0 12px}#ctl #now{font-size:17px;color:#fff;margin:10px 0 4px}
-.row{display:flex;flex-wrap:wrap;gap:8px}.row button{flex:1 1 90px}#save,#line{flex-basis:100%}
+.row{display:flex;flex-wrap:wrap;gap:8px}.row button{flex:1 1 90px}#save,#line,#coach{flex-basis:100%}
 #ctl button,#busy button{border-color:#4a525e}#ctl button[aria-pressed=true]{background:#fff;color:#14171c}
 #lows:empty,#jump:empty{display:none}#jump{margin-bottom:16px}#jump button{flex-grow:0}
 #play{background:var(--yellow);color:#14171c}

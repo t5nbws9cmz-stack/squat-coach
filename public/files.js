@@ -3,7 +3,7 @@
 self.APP={
   // 화면 파일: 배포할 때마다 새로 받는다
   SHELL:['index.html','app.css','files.js','manifest.webmanifest','icons/apple-touch-icon.png','icons/icon-192.png','icons/icon-512.png','icons/maskable-512.png',
-    ...['advice','barbell','cache','compare','dialog','draw','export','log','main','measure','offline','person','pose','records','settings','squat','store','text','track','video'].map(n=>`js/${n}.js`)],
+    ...['advice','barbell','cache','coach','coach-prompt','compare','dialog','draw','export','log','main','measure','offline','person','pose','records','settings','squat','store','text','track','video'].map(n=>`js/${n}.js`)],
   // 모델과 실행 엔진: [경로, 크기, SHA-256]. 지문이 바뀐 파일만 다시 받는다
   POSE:[
     ['pose/ort.wasm.min.mjs',53683,'d2660d8fa03cc5e17dc9f77a27e622c109d46716305f3885ab3491d1d7358120'],

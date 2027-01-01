@@ -3,6 +3,7 @@ import{allRecords,putRecords,removeRecord}from'./store.js';
 import{parseWeight,parseEffort,isDay,dayOf,fill,makeRecord,exportRecords,importRecords,onlyNew,newestFirst,findSame,sameVideo,takeOver}from'./records.js';
 import{measureRow,dayText,shotText,stamp,fixText,sheetRow,ANSWER,OWN,BAR,EMPTY}from'./text.js';
 import{findPast,pastText}from'./compare.js';
+import{coachText,notOwn,PROMPT_LENGTH}from'./coach.js';
 import{loadSettings,saveSettings,parseWeek}from'./settings.js';
 import{askUser}from'./dialog.js';
 import{RULES}from'./advice.js';
@@ -27,11 +28,19 @@ export const table=(rows,values,hasBar)=>rows.replaceChildren(...values.map(m=>e
 
 const note=t=>{$('lognote').textContent=t};
 const broken=(what,e)=>{console.error(e);return what+' 브라우저의 개인정보 보호 모드이거나 저장 공간이 부족할 수 있습니다.'};
-const LINE='운동일지 한 줄 복사';
-async function copyLine(q,b){
-  const text=sheetRow(q),row=b.parentElement;if(row.nextElementSibling?.className==='copy')row.nextElementSibling.remove();
-  try{await navigator.clipboard.writeText(text);b.textContent='복사했습니다';setTimeout(()=>{b.textContent=LINE},2000)}
-  catch{const box=el('textarea',{className:'copy',readOnly:true,value:text});box.setAttribute('aria-label','운동일지 한 줄');row.after(box);box.select();b.textContent='아래 글을 복사하세요'}
+const LINE='운동일지 한 줄 복사',COACH='AI 코칭용 복사',long=n=>n.toLocaleString('ko-KR')+'자';
+// 버튼 줄 바로 아래에 남긴 글이나 글상자를 지운다
+const wipe=row=>{while(row.nextElementSibling?.classList.contains('copied'))row.nextElementSibling.remove()};
+// 본인 영상이 아니면 복사하지 않고 까닭을 알린다
+function copyCoach(q,b){
+  const no=notOwn(q);if(!no){const text=coachText(q,have,loadSettings());return copyText(text,b,COACH,`복사했습니다 (${long(text.length)})`)}
+  const row=b.parentElement;wipe(row);row.after(el('p',{className:'note copied',textContent:no}));
+}
+const copyLine=(q,b)=>copyText(sheetRow(q),b,LINE,'복사했습니다');
+async function copyText(text,b,name,done){
+  const row=b.parentElement;wipe(row);
+  try{await navigator.clipboard.writeText(text);b.textContent=done;setTimeout(()=>{b.textContent=name},3000)}
+  catch{const box=el('textarea',{className:'copy copied',readOnly:true,value:text});box.setAttribute('aria-label',name);row.after(box);box.select();b.textContent='아래 글을 복사하세요'}
 }
 const saved=async()=>(await allRecords()).map(fill); // 예전 기록에 없던 항목은 비어 있다
 const own=q=>q.own==null?null:q.own?'yes':'no';
@@ -68,7 +77,8 @@ function item(q){
     try{await removeRecord(q.id);if(now?.id===q.id){for(const a of now.tips)a.answer=null;ready()}note('기록을 지웠습니다.');await list()}catch(e){note(broken('지우지 못했습니다.',e))}
   };
   const copy=el('button',{textContent:LINE});copy.onclick=()=>copyLine(q,copy);
-  d.append(editor(q),el('div',{className:'row'},copy,del));return d;
+  const ai=el('button',{textContent:COACH});ai.onclick=()=>copyCoach(q,ai);
+  d.append(editor(q),el('div',{className:'row'},copy,ai,del));return d;
 }
 let have=[]; // 화면에 보이는 기록. 공유 창은 누른 즉시 열어야 해서 내보낼 때 다시 읽지 않는다
 export async function list(){
@@ -87,7 +97,7 @@ export function offer(a){
   now={id:Date.now().toString(36)+Math.random().toString(36).slice(2,10),at:new Date(),apart:new Set(),...a,tips:a.tips.map(({kind})=>({kind,answer:null}))};
   [...$('fix').children].forEach((li,i)=>{if(now.tips[i])li.append(el('div',{className:'row'},...Object.entries(ANSWER).map(([k,t])=>{
     const b=el('button',{textContent:t});b.dataset.tip=i;b.dataset.answer=k;b.onclick=()=>answer(i,k);return b})))});
-  $('kg').value=now.weight??'';$('hard2').value=now.effort??'';about();versus();$('line').textContent=LINE;document.querySelector('#keepbox .copy')?.remove();ready();
+  $('kg').value=now.weight??'';$('hard2').value=now.effort??'';about();versus();$('line').textContent=LINE;$('coach').textContent=COACH;wipe($('coach').parentElement);ready();
 }
 // 지금 분석에 딸린 것을 알린다
 const about=()=>{$('about').textContent=`촬영 날짜 ${now.date==null?EMPTY:shotText(now)}, 본인 영상 ${now.own?'맞음':'아님'}, 바 위치 ${BAR[now.barPos]??EMPTY}. 저장한 뒤 지난 기록에서 고칠 수 있습니다.`};
@@ -95,9 +105,14 @@ const record=q=>makeRecord({...q,rules:RULES});
 // 지난 기록과의 비교 한 줄. 비교할 기록이 없으면 비운다
 function versus(){
   if(!now)return;const weight=parseWeight($('kg').value),q=record({...now,weight:weight??null}),old=findPast(have,q);
-  $('versus').textContent=old?pastText(old,q):'';
+  $('versus').textContent=old?pastText(old,q):'';coachLength();
 }
-$('kg').oninput=versus;
+// 지금 복사하면 나올 글의 길이. 나중에 비용을 셈할 때 쓴다
+function coachLength(){
+  const t=typed(),q=record({...now,...typeof t==='object'?t:{}}),text=coachText(q,have,loadSettings());
+  $('coachlen').textContent=text?`지금 복사하면 ${long(text.length)}입니다. 지시문 ${long(PROMPT_LENGTH)}, 자료 ${long(text.length-PROMPT_LENGTH)}.`:notOwn(q);
+}
+$('kg').oninput=$('hard2').oninput=versus;
 // 지금 분석. 사람을 다시 고를 때 적은 것을 이어 쓴다
 export const current=()=>({...now,weight:parseWeight($('kg').value)??null,effort:parseEffort($('hard2').value)??null});
 // 저장은 한 번에 하나씩 차례로 한다. 묻는 창이 겹치지 않게 한다
@@ -140,6 +155,11 @@ $('line').onclick=()=>{
   if(typeof t==='string'){$('keepnote').textContent=t;return}
   copyLine(record({...now,...t}),$('line'));
 };
+$('coach').onclick=()=>{
+  const t=typed();
+  if(typeof t==='string'){$('keepnote').textContent=t;return}
+  copyCoach(record({...now,...t}),$('coach'));
+};
 // 설정
 function showSettings(){const s=loadSettings();$('gkg').value=s.weight??'';$('gday').value=s.date??'';$('week').value=s.week??'';$('pos').value=s.barPos}
 $('setsave').onclick=()=>{
@@ -147,7 +167,7 @@ $('setsave').onclick=()=>{
   if(weight===undefined)return say('목표 '+BAD_KG);
   if($('gday').validity.badInput||date&&!isDay(date))return say('목표 날짜를 다시 골라주세요.');
   if(week===undefined)return say('일주일 스쿼트 횟수는 1에서 14 사이의 숫자로 적어주세요.');
-  try{saveSettings({weight,date,week,barPos:$('pos').value});say('설정을 저장했습니다.')}catch(e){say(broken('저장하지 못했습니다.',e))}
+  try{saveSettings({weight,date,week,barPos:$('pos').value});say('설정을 저장했습니다.');versus()}catch(e){say(broken('저장하지 못했습니다.',e))}
 };
 showSettings();
 $('logout').onclick=()=>give(`squat-records-${stamp(new Date())}.json`,exportRecords(have)).catch(e=>note(broken('내보내지 못했습니다.',e)));
