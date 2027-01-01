@@ -41,7 +41,7 @@ function zoom(){
 const barN=()=>bar&&{x:bar[0]/v.videoWidth,y:bar[1]/v.videoHeight};
 function setStep(n){
   step=n;$('s1').setAttribute('aria-pressed',n===1);$('s2').setAttribute('aria-pressed',n===2);$('s2').disabled=!me;$('go').disabled=!me;
-  if(n===2)$('hint').textContent=bar?'확대 화면을 눌러 빨간 원을 바벨 끝 동그란 단면에 맞춘 뒤 분석을 시작하세요.':'노란 선이 본인이 맞으면, 이제 카메라 쪽 바벨 끝을 누르세요. 바벨이 없으면 바로 분석해도 됩니다.';
+  if(n===2)$('hint').textContent=bar?'확대 화면을 눌러 빨간 원을 바벨 끝 동그란 단면이나 원판 중앙에 맞춘 뒤 분석을 시작하세요.':'노란 선이 본인이 맞으면, 이제 카메라 쪽 바벨 끝을 누르세요. 바벨 끝이 잘 안 보이면 원판 중앙을 누르세요. 바벨이 없으면 바로 분석해도 됩니다.';
   zoom();
 }
 const ASK='영상에서 본인 몸통을 누르세요.',OTHER='다른 사람을 고르려면 그 사람 몸통을 누르세요.';
