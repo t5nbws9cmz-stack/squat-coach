@@ -17,6 +17,9 @@ jobs:
           v="${GITHUB_SHA::7}-${GITHUB_RUN_NUMBER}.${GITHUB_RUN_ATTEMPT}"
           sed -i "s/^const VERSION='dev';/const VERSION='$v';/" public/sw.js
           sed -i "s/버전 dev</버전 $v</" public/index.html
+          # 소스 링크가 배포한 버전의 코드로 바로 가게 한다
+          sed -i -E "s#(squat-coach/(tree|blob))/main#\1/$GITHUB_SHA#g" public/index.html
+          [ "$(grep -o "$GITHUB_SHA" public/index.html | wc -l)" = 2 ]
           grep -q "$v" public/sw.js && grep -q "$v" public/index.html
       - run: cp -r LICENSE NOTICE.md licenses public/
       - uses: actions/upload-pages-artifact@v4

@@ -17,6 +17,7 @@ test('저장 목록: 모델 파일의 크기와 지문이 실제와 같다',()=>
 });
 test('배포 버전: 바꿔 적을 자리가 한 곳씩 있다',()=>{
   assert.equal(String(read('sw.js')).match(/^const VERSION='dev';/gm)?.length,1);assert.equal(String(read('index.html')).match(/버전 dev</g)?.length,1);
+  assert.equal(String(read('index.html')).match(/squat-coach\/(tree|blob)\/main["/]/g)?.length,2);
 });
 test('manifest: 경로가 모두 상대 경로이고 아이콘이 있다',()=>{
   const m=JSON.parse(read('manifest.webmanifest'));
